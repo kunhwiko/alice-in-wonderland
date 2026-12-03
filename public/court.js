@@ -11,6 +11,61 @@ export const todos = new Map();
 const logs = new Map(); // todoId -> [{who, text}]
 let openId = null;
 
+/*
+ * How tall the conversation box is: drag its bottom edge, as you drag the
+ * panel's left one, or double-click the edge for all of it and back. Set as
+ * a CSS variable on the page rather than on the box, since the Court redraws
+ * on every event and would otherwise snap a box back mid-drag. Kept in this
+ * browser, like the panel's width.
+ */
+const LOG_H = 340;
+const LOG_KEY = "wonderland.logHeight";
+const ALL_OF_IT = 100_000;
+let logH = LOG_H;
+try {
+  logH = Number(localStorage.getItem(LOG_KEY)) || LOG_H;
+} catch {
+  // no storage: the usual height it is
+}
+function setLogHeight(h, { keep = true } = {}) {
+  logH = Math.round(Math.max(120, h));
+  document.documentElement.style.setProperty("--log-h", `${logH}px`);
+  if (!keep) return;
+  try {
+    localStorage.setItem(LOG_KEY, String(logH));
+  } catch {
+    // not remembered, then
+  }
+}
+setLogHeight(logH, { keep: false });
+
+function logGrip(logBox) {
+  const grip = el("div", { className: "log-grip", title: alice.logGrip });
+  grip.setAttribute("role", "separator");
+  grip.setAttribute("aria-orientation", "horizontal");
+  grip.addEventListener("dblclick", () => setLogHeight(logH > LOG_H + 40 ? LOG_H : ALL_OF_IT));
+  grip.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    // From the height it's showing, which is less than logH when the
+    // conversation is shorter than the box allows.
+    const y0 = e.clientY;
+    const h0 = logBox.offsetHeight;
+    document.body.classList.add("resizing-log");
+    const move = (ev) => setLogHeight(h0 + ev.clientY - y0);
+    const up = () => {
+      document.body.classList.remove("resizing-log");
+      removeEventListener("pointermove", move);
+      removeEventListener("pointerup", up);
+      removeEventListener("pointercancel", up);
+    };
+    // On the window, not the grip: a redraw mid-drag replaces the grip.
+    addEventListener("pointermove", move);
+    addEventListener("pointerup", up);
+    addEventListener("pointercancel", up);
+  });
+  return grip;
+}
+
 const $desk = document.getElementById("desk");
 const $queue = document.getElementById("queue");
 const $archive = document.getElementById("archive");
@@ -328,7 +383,7 @@ function renderLog(todo) {
     );
   }
   queueMicrotask(() => { logBox.scrollTop = logBox.scrollHeight; });
-  return logBox;
+  return el("div", { className: "log-wrap" }, logBox, logGrip(logBox));
 }
 
 /**
@@ -434,6 +489,12 @@ function renderCard(todo) {
       title: todo.cwd ?? "",
     })
   );
+  // An open card's ways out sit small in its corner, away from the reply
+  // row, so Send isn't one of four buttons in a line.
+  if (openId === todo.id) {
+    head.append(el("span", { className: "card-tools" },
+      terminalButton(todo), stopButton(todo, { icon: true })));
+  }
   head.onclick = () => {
     openId = openId === todo.id ? null : todo.id;
     // Opening is the moment we know the conversation is wanted.
@@ -461,7 +522,6 @@ function renderCard(todo) {
         body.append(el("div", { className: "field-label", textContent: alice.watchedLog }));
         body.append(log);
       }
-      body.append(el("div", { className: "row" }, terminalButton(todo), stopButton(todo)));
       card.append(body);
       return card;
     }
@@ -474,7 +534,7 @@ function renderCard(todo) {
     body.append(el("pre", { className: "tool mono", textContent: cmd }));
     const copy = el("button", { textContent: "Copy" });
     copy.onclick = () => navigator.clipboard.writeText(cmd).then(() => toast(alice.copied));
-    body.append(el("div", { className: "row" }, copy, terminalButton(todo), stopButton(todo)));
+    body.append(el("div", { className: "row" }, copy));
     card.append(body);
     return card;
   }
@@ -495,8 +555,7 @@ function renderCard(todo) {
   if (!todo.pending) {
     const { box, send } = replyBox(todo, "card");
     body.append(el("div", { className: "row" }, box));
-    body.append(el("div", { className: "row" },
-      send, interruptButton(todo), terminalButton(todo), stopButton(todo)));
+    body.append(el("div", { className: "row" }, send, interruptButton(todo)));
   }
 
   card.append(body);
@@ -505,12 +564,22 @@ function renderCard(todo) {
 
 const DEAD = ["stopped", "gone", "failed", "interrupted"];
 
+/** A small square button showing only a glyph (drawn in style.css); its words are its tooltip. */
+const glyph = (name) => el("span", { className: `glyph glyph-${name}` });
+function iconButton(name, label, className = "") {
+  const b = el("button", { className: `icon ${className}`.trim(), title: label }, glyph(name));
+  b.setAttribute("aria-label", label);
+  return b;
+}
+
 /**
  * Two-step button for anything irreversible. The first click only arms it;
  * it disarms after a few seconds so a stray click can't sit there loaded.
  */
-function confirmButton({ label, confirmLabel, className = "danger", warn, run }) {
-  const b = el("button", { className, textContent: label });
+function confirmButton({ label, confirmLabel, className = "danger", icon, warn, run }) {
+  // An icon button says "Quite sure?" in words while armed, then goes back.
+  const b = icon ? iconButton(icon, label, className) : el("button", { className, textContent: label });
+  const disarm = () => (icon ? b.replaceChildren(glyph(icon)) : (b.textContent = label));
   let armed = false;
   let timer = null;
 
@@ -523,7 +592,7 @@ function confirmButton({ label, confirmLabel, className = "danger", warn, run })
       if (warn) toast(warn);
       timer = setTimeout(() => {
         armed = false;
-        b.textContent = label;
+        disarm();
         b.classList.remove("armed");
       }, 4000);
       return;
@@ -560,9 +629,11 @@ function interruptButton(todo) {
  * session has already ended gets a plain one-click version: there's no head
  * left to take, and Bring it back undoes it.
  */
-function stopButton(todo) {
+function stopButton(todo, { icon = false } = {}) {
   if (DEAD.includes(todo.status)) {
-    const b = el("button", { className: "ghost", textContent: alice.putAway });
+    const b = icon
+      ? iconButton("put-away", alice.putAway)
+      : el("button", { className: "ghost", textContent: alice.putAway });
     b.onclick = async (e) => {
       e.stopPropagation();
       const { ok } = await api(`/api/todos/${todo.id}/stop`, {});
@@ -573,6 +644,8 @@ function stopButton(todo) {
   return confirmButton({
     label: alice.stop,
     confirmLabel: alice.stopConfirm,
+    className: icon ? "icon-danger" : "danger",
+    icon: icon ? "axe" : null,
     // Say plainly what's about to happen to somebody's terminal.
     warn: todo.kind === "external" ? alice.stopWarnTerminal : null,
     run: async () => {
@@ -648,7 +721,7 @@ function askTerminal(todo) {
 
 function terminalButton(todo) {
   if (!todo.sessionId) return null;
-  const b = el("button", { textContent: alice.openTerminal });
+  const b = iconButton("terminal", alice.openTerminal);
   b.onclick = (e) => {
     e.stopPropagation();
     if (todo.live) return askTerminal(todo);

@@ -258,7 +258,7 @@ for (const head of heads) {
   const subHeads = mine.filter((n) => n.className === "helper-head" && typeof n.onclick === "function");
   subHeadCount += subHeads.length;
   for (const h of subHeads) h.onclick({ stopPropagation() {} });
-  for (const b of mine.filter((n) => n.textContent === alice.openTerminal)) {
+  for (const b of mine.filter((n) => n.title === alice.openTerminal)) {
     b.onclick({ stopPropagation() {} });
     terminalClicks++;
   }
@@ -286,13 +286,18 @@ if (!created.some((n) => n.textContent === alice.interrupt)) {
 
 // A card whose session has ended is put away in one click; one still running
 // is put away only by taking its head, so nothing hidden is left running.
-if (!created.some((n) => n.textContent === alice.putAway)) {
+if (!created.some((n) => n.title === alice.putAway)) {
   console.error("FAIL: a dead card has no way down the rabbit-hole");
   process.exit(1);
 }
-if (!created.some((n) => n.textContent === alice.stop)) {
+if (!created.some((n) => n.title === alice.stop)) {
   console.error("FAIL: a live card has no Off with its head");
   process.exit(1);
+}
+// Those two, and the terminal, are icons in the open card's head now, not
+// crowded into the reply row beside Send.
+if (created.some((n) => n.className === "row" && n.textContent === alice.openTerminal)) {
+  fail("Open in a terminal is back in a row as words");
 }
 
 // A running session can't be opened in a terminal without forking it, so the

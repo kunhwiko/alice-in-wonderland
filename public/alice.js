@@ -128,6 +128,7 @@ export const alice = {
   handedOverBlind: "It's yours now, but I can't find its transcript to read along.",
   watched: "It's in a terminal now. I'm reading along, but I can't put a word in.",
   watchedLog: "What it's said since I let go",
+  logGrip: "Drag to make it taller or shorter — double-click for all of it",
 
   newSession: "Shall we begin?",
   newSessionName: "What shall I call it? (optional — I'll name it after the folder)",
