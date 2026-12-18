@@ -614,7 +614,10 @@ function renderCard(todo) {
       return card;
     }
 
-    body.append(el("div", { className: "sub", textContent: alice.external }));
+    // Once the tab has gone, nothing holds the transcript and Wonderland can
+    // carry the conversation on itself — so the card stops saying it can't.
+    const dead = DEAD.includes(todo.status);
+    body.append(el("div", { className: "sub", textContent: dead ? alice.externalGone : alice.external }));
     body.append(el("div", { className: "field-label", textContent: alice.externalHow }));
     // Built server-side, on every todo it sends: it knows whether a process
     // still holds this transcript, and so whether it needs --fork-session.
@@ -622,7 +625,7 @@ function renderCard(todo) {
     body.append(el("pre", { className: "tool mono", textContent: cmd }));
     const copy = el("button", { textContent: "Copy" });
     copy.onclick = () => navigator.clipboard.writeText(cmd).then(() => toast(alice.copied));
-    body.append(el("div", { className: "row" }, copy));
+    body.append(el("div", { className: "row" }, copy, dead ? adoptButton(todo) : null));
     card.append(body);
     return card;
   }
@@ -757,6 +760,25 @@ function forgetButton(todo) {
       if (ok) toast(alice.forgotten);
     },
   });
+}
+
+/**
+ * The way back in, for a session Wonderland never started. Offered only once
+ * its tab has closed — while something still holds the conversation, taking it
+ * up here would be the second process that forking exists to avoid. The server
+ * checks the same thing, so a stale card can't talk anyone into it.
+ */
+function adoptButton(todo) {
+  const b = el("button", { className: "primary", textContent: alice.adopt });
+  b.onclick = async (e) => {
+    e.stopPropagation();
+    b.disabled = true;
+    // api() toasts the refusal itself, so there's only the happy path here.
+    const { ok } = await api(`/api/todos/${todo.id}/adopt`, {});
+    if (ok) toast(alice.adopted);
+    b.disabled = false;
+  };
+  return b;
 }
 
 /*

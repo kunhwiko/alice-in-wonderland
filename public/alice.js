@@ -116,6 +116,12 @@ export const alice = {
   externalHow: "Open it in a terminal instead:",
   copied: "Copied!",
 
+  // Said once its tab has closed: nothing holds the conversation any more, so
+  // it can be carried on here instead of only in another terminal.
+  externalGone: "Its tab has closed, so nothing's holding it. I could take it up from here.",
+  adopt: "Let me take it",
+  adopted: "I have it now. Say something and it carries on.",
+
   // Asked only when opening it would fork it: two processes can't share one
   // conversation, so a running session either moves or gets copied.
   terminalTitle: "Through the looking-glass?",

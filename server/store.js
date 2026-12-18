@@ -11,6 +11,8 @@ const FILE = join(DATA_DIR, "todos.json");
 
 // Statuses: needs-you | working | idle | interrupted | failed | stopped | gone
 // Kinds:    owned (Wonderland drives it) | external (a terminal tab, read-only)
+// Kind isn't fixed: a handover sends a card out to a terminal, and an adopt
+// takes one in. Both turn on whether a process still holds the transcript.
 // `watching` marks an external card whose transcript is being tailed — set by
 // a handover, and the reason such a card keeps the name it was given here.
 

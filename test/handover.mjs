@@ -7,7 +7,7 @@
 // then Wonderland resumes it underneath them — two processes, one transcript.
 //
 //   npm test
-import { shouldReclaim, HANDOVER_GRACE_MS } from "../server/external.js";
+import { shouldReclaim, adoptionRefusal, HANDOVER_GRACE_MS } from "../server/external.js";
 
 let failures = 0;
 function check(label, ok) {
@@ -45,8 +45,32 @@ check("past the grace period without ever appearing — reclaim",
 check("a missing handedOverAt reads as long ago, not as now",
   shouldReclaim({ watching: true, seenInTerminal: false }, now) === true);
 
+// The other direction: a card Wonderland never started, taken in by hand.
+// The failure that matters is the same one — adopting a session a terminal
+// still holds, so that the next message lands a second process on it.
+const term = (status) => ({ kind: "external", sessionId: "s-1", status });
+
+check("a terminal session still in its tab is refused",
+  adoptionRefusal(term("idle")) !== null);
+check("so is one that's mid-turn",
+  adoptionRefusal(term("working")) !== null);
+check("so is one waiting on an answer in its own tab",
+  adoptionRefusal(term("needs-you")) !== null);
+
+check("a closed tab can be taken in",
+  adoptionRefusal(term("gone")) === null);
+check("so can one that was stopped from here",
+  adoptionRefusal(term("stopped")) === null);
+
+check("an owned card is already ours",
+  adoptionRefusal({ kind: "owned", sessionId: "s-1", status: "interrupted" }) !== null);
+check("no session id means nothing to resume",
+  adoptionRefusal({ kind: "external", sessionId: null, status: "gone" }) !== null);
+check("no todo at all is survivable",
+  adoptionRefusal(null) !== null);
+
 if (failures) {
   console.error(`\n${failures} check(s) failed`);
   process.exit(1);
 }
-console.log("PASS: handover — reclaim waits out the open-tab window, and never takes an ordinary external card");
+console.log("PASS: handover — a card goes out only once the tab is holding it, and comes back only once it isn't");

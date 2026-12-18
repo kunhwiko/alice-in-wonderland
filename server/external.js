@@ -5,6 +5,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { store } from "./store.js";
 import { findTranscript, watchTranscript } from "./transcript.js";
+import { isSessionLive } from "./terminal.js";
 
 const run = promisify(execFile);
 
@@ -29,6 +30,31 @@ export function shouldReclaim(todo, now = Date.now()) {
   if (!todo?.watching) return false;
   if (todo.seenInTerminal) return true;
   return now - (todo.handedOverAt ?? 0) > HANDOVER_GRACE_MS;
+}
+
+/**
+ * Why Wonderland can't take this card in — or null if it can.
+ *
+ * A resume needs nothing but a session id and the history on disk, and the
+ * transcript doesn't care who wrote it. So a session started by hand in a
+ * terminal can be picked up here like any other; what it can't be is picked
+ * up twice. A message to a session something else still holds would put a
+ * second process on one transcript, which is the whole hazard
+ * `--fork-session` exists for. Liveness decides, not origin — the same line
+ * terminal.js draws for the fork question.
+ *
+ * Exported for the tests, and so the rule is stated once rather than spelled
+ * out again in the route.
+ */
+export function adoptionRefusal(todo) {
+  if (!todo || todo.kind !== "external") return "that one isn't in a terminal";
+  if (!todo.sessionId) return "that session has no id to resume";
+  // ownedIsLive is moot: this card is external, so the status is what the
+  // agent poller last saw, and that's the only liveness there is to go on.
+  if (isSessionLive(todo, { ownedIsLive: false })) {
+    return "It's still open in a terminal. Close that tab and I can take it.";
+  }
+  return null;
 }
 
 /**

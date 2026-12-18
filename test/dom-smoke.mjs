@@ -331,6 +331,23 @@ if (created.some((n) => n.textContent === alice.externalHow) &&
   process.exit(1);
 }
 
+// Taking a terminal session in is offered only once its tab has gone. Card "g"
+// is gone, card "i" is still asking in its own tab — one button, not two.
+const adoptKids = created.filter((n) => n.textContent === alice.adopt);
+if (adoptKids.length !== 1) {
+  console.error(`FAIL: expected 1 adopt button (the gone card), rendered ${adoptKids.length}`);
+  process.exit(1);
+}
+if (!created.some((n) => n.textContent === alice.externalGone)) {
+  console.error("FAIL: a dead terminal card still said it couldn't be reached");
+  process.exit(1);
+}
+adoptKids[0].onclick({ stopPropagation() {} });
+if (!posts.at(-1).url.endsWith("/adopt")) {
+  console.error("FAIL: Let me take it didn't ask the server to adopt the session");
+  process.exit(1);
+}
+
 if (subHeadCount !== 2) {
   console.error(`FAIL: expected 2 subagent rows, rendered ${subHeadCount}`);
   process.exit(1);

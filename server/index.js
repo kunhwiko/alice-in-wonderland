@@ -11,7 +11,7 @@ import { store } from "./store.js";
 import { createSessionManager, uniqueName } from "./sessions.js";
 import { createBriefer } from "./briefing.js";
 import {
-  ingestHook, pollAgents, stopExternal,
+  ingestHook, pollAgents, stopExternal, adoptionRefusal,
   startWatching, stopWatching, stopAllWatching, resumeWatching,
 } from "./external.js";
 import { openInTerminal, resumeCommandFor, isSessionLive, DEAD_STATUSES } from "./terminal.js";
@@ -412,6 +412,30 @@ const server = createServer(async (req, res) => {
         } finally {
           sessions.releaseHandover(id);
         }
+      }
+
+      // --- take in a session Wonderland didn't start ------------------------
+      //
+      // The mirror of handover. The card stops being a read-only record of
+      // somebody else's tab and becomes one Wonderland drives, resuming the
+      // same id — one conversation, carried on, not a fork of it.
+      //
+      // A handed-over card doesn't come through here: pollAgents gives those
+      // back on its own, because it knows whether the tab it was handed to has
+      // really gone. See external.js.
+      if (action === "adopt") {
+        const refusal = adoptionRefusal(todo);
+        if (refusal) return json(res, 409, { error: refusal });
+
+        // `interrupted` is the shape this card is in: owned, with no process,
+        // resumable by id. It's what the poller's reclaim settles on too.
+        stopWatching(id);
+        const t = store.update(id, {
+          kind: "owned", status: "interrupted",
+          watching: false, seenInTerminal: false, pending: null,
+        });
+        broadcast({ type: "todo", todo: t });
+        return json(res, 200, { ok: true, todo: t });
       }
 
       if (action === "delete") {

@@ -222,9 +222,11 @@ your mind about was to answer it first.
 | Approve/deny inline | yes | no | no |
 | Shows up via | the SDK message stream | the transcript on disk | the `Notification` hook |
 | What you get | full conversation | the conversation, read-only | a `claude --resume <id>` to copy |
+| Way back in | — | the tab closing hands it back | **Let me take it**, once the tab has closed |
 
 External sessions exist so a session you start out of habit isn't invisible.
-They can't be chatted with, and the UI says so rather than pretending.
+While the tab is open they can't be chatted with, and the UI says so rather
+than pretending.
 
 ## Watching a session you don't own
 
@@ -282,6 +284,34 @@ A watched card is still read-only. The conversation arrives, the status stays
 fresh, but permission prompts belong to the TUI and there's no box to type in.
 The log is held in the browser, so a reload empties it until the next frame
 lands; `watchTranscript` takes a `replay` option that isn't wired to that yet.
+
+## Or take one in
+
+The other direction, and the one thing a terminal-born card could never do
+before: **"Let me take it"** turns an `external` card into an `owned` one and
+resumes the same session id from Wonderland. Same conversation carried on, not
+a fork of it — the SDK's `resume` continues a session, and `forkSession` (which
+`sessions.js` never sets) is what would have made a second id instead.
+
+Nothing about the resume cares who started the session; it needs a session id
+and the history on disk, and the transcript doesn't know which harness wrote
+it. What it does care about is that nothing else holds that history, so
+`adoptionRefusal` turns on liveness and not origin — the same line
+`commandFor` draws when it decides whether to add `--fork-session`. The button
+only appears once the tab has gone, and the server checks again, so a card
+left stale on screen can't talk anyone into a second process.
+
+Handed-over cards don't come through here. `pollAgents` gives those back by
+itself, because it alone knows whether the tab it handed them to ever opened
+(`shouldReclaim`), and a card that has already been reclaimed is owned before
+you could press anything.
+
+One thing it isn't: neutral. An adopted session carries on under Wonderland's
+options rather than the TUI's — `permissionMode: "default"` so every tool call
+comes back as a prompt on the card, and `ALICE_VOICE` appended to the system
+prompt. A session you'd been having an ordinary terminal conversation with
+starts answering in Alice's voice from the next turn on. That's why it's a
+button you press and not something the poller does when a tab closes.
 
 ## Tracking terminal sessions
 
