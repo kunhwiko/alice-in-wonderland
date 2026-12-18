@@ -452,6 +452,93 @@ function renderBriefing(todo) {
 /** card elements by todo id, so the desk can scroll you to one */
 let cardEls = new Map();
 
+/*
+ * Renaming a card, in place on its head.
+ *
+ * The name is the card's address, and nothing else sets it: Claude's own
+ * `ai-title` frame is bookkeeping the transcript reader drops, so a session
+ * can't name itself here however it titles itself over there.
+ *
+ * The Court redraws on every event, so the input can't be a one-off swap of
+ * the span — it has to be part of the card's render, with the half-typed name
+ * and the caret kept out here. Otherwise the next frame from any session wipes
+ * it mid-word.
+ */
+let renamingId = null;
+let renameDraft = "";
+let renameCaret = null; // null means "not typed in yet": select the whole name
+
+function startRename(todo) {
+  renamingId = todo.id;
+  renameDraft = todo.name ?? "";
+  renameCaret = null;
+  render();
+}
+
+function cancelRename() {
+  renamingId = null;
+  renameDraft = "";
+  renameCaret = null;
+  render();
+}
+
+async function commitRename(todo) {
+  const wanted = renameDraft.trim();
+  // Nothing typed, or nothing changed: leave the card as it was.
+  if (!wanted || wanted === todo.name) return cancelRename();
+  const { ok, data } = await api(`/api/todos/${todo.id}/rename`, { name: wanted });
+  cancelRename();
+  // The server may have made it unique, so say the name it actually took.
+  if (ok) toast(alice.renamed(data.todo?.name ?? wanted));
+}
+
+function nameField(todo) {
+  if (renamingId !== todo.id) {
+    return el("span", { className: "name", textContent: todo.name ?? "session" });
+  }
+  const input = el("input", {
+    className: "name name-edit",
+    value: renameDraft,
+    title: alice.renameHint,
+    spellcheck: false,
+  });
+  // The head toggles the card open; typing in it shouldn't.
+  input.onclick = (e) => e.stopPropagation();
+  input.oninput = () => {
+    renameDraft = input.value;
+    renameCaret = input.selectionStart;
+  };
+  input.onkeydown = (e) => {
+    e.stopPropagation();
+    if (e.key === "Enter") commitRename(todo);
+    else if (e.key === "Escape") cancelRename();
+  };
+  // Leaving it alone is the safe reading of a click elsewhere: Enter is what
+  // keeps a new name, and the tooltip says so.
+  input.onblur = () => {
+    if (renamingId === todo.id) cancelRename();
+  };
+  // This element is new on every frame, so it has to take the caret back once
+  // it's on the page — after this render, not during it.
+  setTimeout(() => {
+    if (!input.isConnected || document.activeElement === input) return;
+    input.focus();
+    if (renameCaret == null) input.select();
+    else input.setSelectionRange(renameCaret, renameCaret);
+  }, 0);
+  return input;
+}
+
+function renameButton(todo) {
+  if (renamingId === todo.id) return null;
+  const b = iconButton("rename", alice.rename, "rename");
+  b.onclick = (e) => {
+    e.stopPropagation();
+    startRename(todo);
+  };
+  return b;
+}
+
 function renderCard(todo) {
   const card = el("div", { className: `card ${todo.status}` });
   cardEls.set(todo.id, card);
@@ -471,7 +558,8 @@ function renderCard(todo) {
   const head = el(
     "div",
     { className: "card-head" },
-    el("span", { className: "name", textContent: todo.name ?? "session" }),
+    nameField(todo),
+    renameButton(todo),
     el("span", { className: `badge ${todo.status}`, textContent: todo.status }),
     todo.kind === "external" ? el("span", { className: "badge external", textContent: "terminal" }) : null,
     todo.model

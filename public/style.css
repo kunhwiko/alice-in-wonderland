@@ -401,6 +401,25 @@ body.panel-open.panel-wide .places { display: none; }
   font-family: var(--serif); font-size: 17.5px; font-weight: 600;
   flex: 0 0 auto; white-space: nowrap;
 }
+/* The pencil sits quietly until you're on the card, so a shelf of them doesn't
+   read as four buttons per row. Kept visible while focused, for the keyboard. */
+button.icon.rename {
+  margin-left: -6px; align-self: center;
+  opacity: 0; transition: opacity .12s ease;
+}
+.card:hover button.icon.rename,
+button.icon.rename:focus-visible { opacity: 1; }
+
+/* Renaming in place: the input wears the name's own type, so the head doesn't
+   jump when it appears. Sized to the card, not to the name it started with. */
+.name-edit {
+  flex: 1 1 14ch; min-width: 8ch; max-width: 32ch;
+  padding: 1px 6px; border-radius: 6px;
+  border: 1px solid var(--alice); background: var(--card);
+  color: inherit; font: inherit;
+}
+.name-edit:focus { outline: 2px solid var(--alice-wash); outline-offset: 1px; }
+
 .cwd {
   color: var(--muted); font-size: 11.5px; margin-left: auto;
   flex: 0 1 auto; min-width: 0;
@@ -763,6 +782,7 @@ button.icon.icon-danger.armed {
 .glyph-terminal { --glyph: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='3' y='4' width='18' height='16' rx='2'/><path d='m7 10 3 2-3 2'/><path d='M12 15h5'/></svg>"); }
 .glyph-axe { --glyph: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='m14 12-8.5 8.5a2.12 2.12 0 1 1-3-3L11 9'/><path d='M15 13 9 7l4-4 6 6h3a8 8 0 0 1-7 7z'/></svg>"); }
 .glyph-put-away { --glyph: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><ellipse cx='12' cy='19' rx='8' ry='2.5'/><path d='M12 3v11'/><path d='m8 10 4 4 4-4'/></svg>"); }
+.glyph-rename { --glyph: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M12 20h9'/><path d='M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z'/></svg>"); }
 
 
 /* -------------------------------------------------------------- tea party */

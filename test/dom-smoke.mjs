@@ -450,8 +450,40 @@ const hallUpdate = world.updates.at(-1)?.hall;
 if (hallUpdate?.servers?.length !== 2 || hallUpdate?.skills?.length !== 1) fail(`the world wasn't told about the Hall: ${JSON.stringify(hallUpdate)}`);
 if (!created.some((n) => n.textContent === alice.authenticate)) fail("a locked door has no Sign in button");
 
+// Renaming a card: the pencil on the head opens an input in place, and Enter
+// posts the new name. Nothing else can set it — Claude's own session title is
+// a frame the transcript reader drops — so this is the only way through.
+const pencil = created.find((n) => n.className === "icon rename" && typeof n.onclick === "function");
+if (!pencil) fail("no rename button on any card head");
+const stop = { stopPropagation() {} };
+pencil.onclick(stop);
+const field = created.filter((n) => n.className === "name name-edit").at(-1);
+if (!field) fail("the rename button didn't open an input on the head");
+if (field.value !== "x") fail(`the input should start at the card's name; got ${JSON.stringify(field.value)}`);
+// Esc leaves the card alone, and takes the input away with it.
+let postsBefore = posts.length;
+field.onkeydown({ key: "Escape", ...stop });
+if (posts.length !== postsBefore) fail("Escape saved the name anyway");
+
+// Round two: type a name and keep it.
+pencil.onclick(stop);
+const field2 = created.filter((n) => n.className === "name name-edit").at(-1);
+field2.value = "  Kyverno   guardrails  ";
+field2.oninput();
+postsBefore = posts.length;
+field2.onkeydown({ key: "Enter", ...stop });
+const post = posts.at(-1);
+if (posts.length !== postsBefore + 1 || !/^\/api\/todos\/[^/]+\/rename$/.test(post.url ?? "")) {
+  fail(`Enter didn't post a rename; got ${JSON.stringify(post)}`);
+}
+// Trimmed and squeezed here so the card doesn't take a name made of spaces.
+if (post.body?.name !== "Kyverno   guardrails") {
+  fail(`the posted name wasn't trimmed; got ${JSON.stringify(post.body)}`);
+}
+
 console.log(
   `PASS: app.js ran; ${heads.length} cards, decree (${decrees.length} nodes), ` +
   `${escapes.length} escape rows, ` +
-  `${subHeadCount} subagent rows expandable, helper badge "${helperBadge.textContent}"`
+  `${subHeadCount} subagent rows expandable, helper badge "${helperBadge.textContent}", ` +
+  `rename posts "${post.body.name}"`
 );

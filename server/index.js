@@ -8,7 +8,7 @@ import { extname, join, dirname, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 import { store } from "./store.js";
-import { createSessionManager } from "./sessions.js";
+import { createSessionManager, uniqueName } from "./sessions.js";
 import { createBriefer } from "./briefing.js";
 import {
   ingestHook, pollAgents, stopExternal,
@@ -274,6 +274,23 @@ const server = createServer(async (req, res) => {
       const [, id, action] = m;
       const todo = store.get(id);
       if (!todo) return json(res, 404, { error: "no such todo" });
+
+      // The card's name, which is also its address. Nothing reads it back from
+      // the transcript: Claude's own `ai-title` frame is bookkeeping that
+      // transcript.js drops, so this route is the only way to change it.
+      // Allowed on external cards too — a terminal tab's card is named here
+      // like any other, and renaming it touches nothing in that tab.
+      if (action === "rename") {
+        const { name } = await readBody(req);
+        const wanted = (name ?? "").trim().replace(/\s+/g, " ");
+        if (!wanted) return json(res, 400, { error: "a name is required" });
+        if (wanted.length > 80) return json(res, 400, { error: "that name is too long" });
+        // namedByYou keeps the external poller from putting the agent's own
+        // name back on its next tick. See external.js.
+        const t = store.update(id, { name: uniqueName(wanted, id), namedByYou: true });
+        broadcast({ type: "todo", todo: t });
+        return json(res, 200, { ok: true, todo: t });
+      }
 
       if (action === "message") {
         if (todo.kind !== "owned") {

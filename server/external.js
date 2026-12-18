@@ -194,7 +194,9 @@ export async function pollAgents(broadcast) {
     // A handed-over card was named here, by the person who started it. Taking
     // the agent's own name would rename `fix-yourself` to `wonderland-49`
     // mid-session, which is half of what made the fork so disorienting.
-    if (!todo.watching) patch.name = agent.name;
+    // `namedByYou` says the same thing for a card renamed by hand: the poller
+    // would otherwise put the agent's name back on the next tick.
+    if (!todo.watching && !todo.namedByYou) patch.name = agent.name;
     // Seeing it here once is what licenses the reclaim above.
     if (todo.watching && !todo.seenInTerminal) patch.seenInTerminal = true;
     if (todo.status !== "needs-you") {

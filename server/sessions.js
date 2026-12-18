@@ -106,10 +106,13 @@ function releasePending(todoId, message) {
  * A name is only useful as an address if it points at one thing. Duplicates
  * get a numeric suffix rather than being rejected — nobody wants their
  * session refused because a card from last week has the same name.
+ *
+ * `except` is the card being renamed: without it, giving a card back the name
+ * it already has would collide with itself and come out "-2".
  */
-function uniqueName(wanted) {
+export function uniqueName(wanted, except = null) {
   const taken = new Set(
-    store.all().filter((t) => !t.closedAt).map((t) => t.name)
+    store.all().filter((t) => !t.closedAt && t.id !== except).map((t) => t.name)
   );
   if (!taken.has(wanted)) return wanted;
   for (let i = 2; ; i++) {

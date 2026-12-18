@@ -74,6 +74,13 @@ export const alice = {
   denyReason: "Tell it why not (optional)",
   submitAnswers: "There, that's settled",
 
+  // A card's name is how you refer to it, so it's worth being able to change
+  // one. Claude's own title for the session is never read back, which is why
+  // renaming is done here and nowhere else.
+  rename: "Call it something else",
+  renameHint: "Enter to keep it, Esc to leave it be",
+  renamed: (name) => `It goes by ${name} now.`,
+
   close: "Close",
   reopen: "Bring it back",
   reopened: "Back again! How very odd.",
