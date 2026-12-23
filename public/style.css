@@ -186,6 +186,10 @@ h1::after {
   font: 700 11.5px/20px ui-sans-serif, system-ui, sans-serif;
 }
 .place-tea .place-count { background: var(--gold-deep); }
+/* Alice aloud: a speaker, lit while she may speak. */
+.place.voice { padding-inline: 12px; font-size: 16px; line-height: 1; }
+.place.voice[aria-pressed="true"] { border-color: var(--alice); background: var(--alice-wash); }
+.place.voice:disabled { opacity: .45; cursor: default; }
 
 /* The Court's first line: a new session, above the ones already going. */
 .court-begin { display: flex; justify-content: flex-end; margin-bottom: 16px; }

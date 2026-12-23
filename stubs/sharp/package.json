@@ -1,0 +1,8 @@
+{
+  "name": "sharp",
+  "version": "0.0.0-wonderland",
+  "description": "Stand-in: Wonderland never processes images. See stubs/README.md.",
+  "type": "module",
+  "main": "index.js",
+  "license": "MIT"
+}

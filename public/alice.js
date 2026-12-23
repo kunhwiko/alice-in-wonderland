@@ -200,6 +200,19 @@ export const alice = {
   errandStart: "This has been waiting a while…",
   errandOnTheWay: ["Oh! I must go and see.", "Curiouser and curiouser…", "Oh dear, oh dear!", "Coming!"],
 
+  // ---- aloud (speech.js) ---------------------------------------------------
+  // The switch. Off by default: anyone in the room hears what she says.
+  voiceOn: "Alice speaks up when a session needs you — click to hush her",
+  // While her own voice loads (a download, the very first time), or if it can't.
+  voiceOnBorrowed: "Alice speaks up when a session needs you, in the browser's voice until her own is ready — click to hush her",
+  voiceOff: "Alice keeps quiet — click to let her speak up when a session needs you",
+  voiceUnable: "This browser can't speak, I'm afraid",
+  // Linux, mostly: no voice of the computer's own, only Google's online ones.
+  voiceNone: "I've no voice of my own on this computer — only ones that would send what I say elsewhere, or none at all. The README says how to give me one.",
+  voiceHello: "Very well. I shall speak up when one of them needs you.",
+  // Her briefing, when she announced several at once and has to say which.
+  voiceAbout: (name, text) => `About ${name}. ${text}`,
+
   // ---- the Tea Party: Slack ----------------------------------------------
   teaKindDm: "dm",
   teaKindMention: "mentioned",

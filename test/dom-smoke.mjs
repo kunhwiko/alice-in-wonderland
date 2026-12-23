@@ -41,7 +41,7 @@ const ids = [
   "world", "overlay", "no-world", "go-tea", "go-court", "panel", "panel-title", "panel-hint",
   "panel-close", "tea", "court", "tea-status", "tea-list", "panel-expand", "panel-grip",
   "go-hall", "hall", "hall-status", "hall-doors", "hall-bottles",
-  "terminal-dialog", "terminal-title", "terminal-why", "terminal-choices",
+  "terminal-dialog", "terminal-title", "terminal-why", "terminal-choices", "voice-btn",
 ];
 const nodes = Object.fromEntries(ids.map((i) => [i, mk()]));
 const missing = new Set();

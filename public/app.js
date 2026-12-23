@@ -10,6 +10,7 @@ import { ingest, render as renderCourt, todos } from "/court.js";
 import { setSlack, getSlack, renderTea, waiting as teaWaiting } from "/teaparty.js";
 import { setHall, getHall, renderHall, troubled } from "/hall.js";
 import { createNoticer, courtNews, teaNews, hallNews, lineup } from "/attention.js";
+import { createVoice, kokoroVoice, browserVoice } from "/speech.js";
 
 /* ------------------------------------------------------------ the chrome */
 
@@ -58,6 +59,80 @@ function setFavicon(ring) {
   faviconRing = ring;
   document.getElementById("favicon").href = HEART(ring);
 }
+
+/* ------------------------------------------------------------ her voice */
+
+// Whether she may speak is kept in this browser only, like the panel width.
+const VOICE_KEY = "wonderland.voice";
+// Either voice coming or going changes what the button says, and may let
+// held news out. Only ever called after `voice` exists (never while it's
+// being made), so the reference below is safe.
+const voiceChanged = () => {
+  showVoice();
+  voice.wake();
+};
+// Her own voice first; the browser's while hers loads, or if it can't.
+const ownVoice = kokoroVoice({
+  fetch: globalThis.fetch?.bind(globalThis),
+  Audio: globalThis.Audio,
+  toUrl: globalThis.URL?.createObjectURL,
+  revoke: globalThis.URL?.revokeObjectURL,
+  onChange: voiceChanged,
+});
+const voice = createVoice({
+  voices: [
+    ownVoice,
+    browserVoice({
+      synth: globalThis.speechSynthesis,
+      Utterance: globalThis.SpeechSynthesisUtterance,
+      onChange: voiceChanged,
+    }),
+  ],
+  lines: alice,
+  // Browsers refuse to play sound for a page nobody has clicked yet; until
+  // then she holds her news, and wake() below lets it out.
+  mayStart: () => navigator.userActivation?.hasBeenActive ?? true,
+  on: (() => {
+    try {
+      return localStorage.getItem(VOICE_KEY) === "on";
+    } catch {
+      return false;
+    }
+  })(),
+  remember: (on) => {
+    try {
+      localStorage.setItem(VOICE_KEY, on ? "on" : "off");
+    } catch {
+      // not remembered, then
+    }
+  },
+});
+
+/** Ask the server to load her own voice, if she's on and it isn't loaded. */
+function prepareOwnVoice() {
+  if (voice.on && ownVoice.preparable) fetch("/api/voice/prepare", { method: "POST" }).catch(() => {});
+}
+
+const $voice = document.getElementById("voice-btn");
+function showVoice() {
+  $voice.textContent = voice.on ? "🔊" : "🔇";
+  $voice.title =
+    voice.lacking === "speech" ? alice.voiceUnable
+    : voice.lacking === "voice" ? alice.voiceNone
+    : !voice.on ? alice.voiceOff
+    : voice.using === "kokoro" ? alice.voiceOn
+    : alice.voiceOnBorrowed;
+  $voice.setAttribute("aria-label", $voice.title);
+  $voice.setAttribute("aria-pressed", String(voice.on));
+  $voice.disabled = !voice.able;
+}
+$voice.onclick = () => {
+  voice.set(!voice.on);
+  prepareOwnVoice();
+  showVoice();
+};
+showVoice();
+for (const ev of ["pointerdown", "keydown"]) document.addEventListener(ev, () => voice.wake());
 
 /* ------------------------------------------------------------- the panel */
 
@@ -155,6 +230,8 @@ document.addEventListener("keydown", (e) => {
 // Declared before the stream opens: events can arrive while the world is
 // still being built, and render() must not meet these uninitialised.
 let world = null;
+// Set once the world has failed to load: from then on, news goes on without it.
+let worldless = false;
 // Whether the server's hello has arrived. Until it has, the page knows of
 // nothing, and a baseline taken then would make everything news.
 let greeted = false;
@@ -168,10 +245,13 @@ const pick = (xs) => xs[Math.floor(Math.random() * xs.length)];
  * arriving together are one walk to the Tea Party, not five.
  */
 function sendAlice() {
-  if (!world || !greeted) return;
+  // Without a world (no WebGL) there's nowhere to walk, but she can still speak.
+  if (!greeted || (!world && !worldless)) return;
   const { fresh, oldest } = noticer.notice([
     ...teaNews(getSlack()), ...courtNews([...todos.values()]), ...hallNews(getHall()),
   ]);
+  voice.news(fresh);
+  if (!world) return;
   if (oldest) world.errand(oldest.district, alice.errandStart);
   const say = { court: alice.errandCourt, tea: alice.errandTea, hall: alice.errandHall };
   for (const district of ["court", "tea", "hall"]) {
@@ -187,7 +267,10 @@ function sendAlice() {
  * is: there's no sense disturbing the others.
  */
 function render({ court = true, tea = true, hall = true } = {}) {
-  if (court) renderCourt();
+  if (court) {
+    renderCourt();
+    voice.follow(todos);
+  }
   if (tea) renderTea();
   if (hall) renderHall();
 
@@ -231,8 +314,15 @@ function onEvent(e) {
     sendAlice();
     return;
   }
+  if (ev.type === "voice") {
+    ownVoice.hear(ev.voice);
+    prepareOwnVoice();
+    return;
+  }
   const hello = ev.type === "hello";
   if (hello) {
+    ownVoice.hear(ev.voice);
+    prepareOwnVoice();
     greeted = true;
     home = ev.home ?? home;
     setSlack(ev.slack);
@@ -275,6 +365,8 @@ try {
   sendAlice();
 } catch (err) {
   console.warn("Wonderland couldn't be drawn:", err);
+  worldless = true;
+  sendAlice();
   const n = document.getElementById("no-world");
   n.textContent = alice.noWorld;
   n.hidden = false;

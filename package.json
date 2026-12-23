@@ -6,11 +6,22 @@
   "main": "server/index.js",
   "scripts": {
     "start": "node server/index.js",
-    "test": "node test/transcript.mjs && node test/handover.mjs && node test/briefing.mjs && node test/slack.mjs && node test/hall.mjs && node test/layout.mjs && node test/markdown.mjs && node test/dom-smoke.mjs"
+    "test": "node test/transcript.mjs && node test/handover.mjs && node test/briefing.mjs && node test/slack.mjs && node test/hall.mjs && node test/layout.mjs && node test/markdown.mjs && node test/speech.mjs && node test/kokoro.mjs && node test/dom-smoke.mjs"
   },
   "license": "MIT",
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.0",
-    "three": "0.186.1"
+    "three": "0.186.1",
+    "onnxruntime-web": "file:./stubs/onnxruntime-web",
+    "sharp": "file:./stubs/sharp"
+  },
+  "optionalDependencies": {
+    "@huggingface/transformers": "^3.8.1",
+    "kokoro-js": "^1.2.1"
+  },
+  "overrides": {
+    "sharp": "$sharp",
+    "onnxruntime-web": "$onnxruntime-web",
+    "tar": "^8.1.10"
   }
 }

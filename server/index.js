@@ -18,6 +18,7 @@ import { openInTerminal, resumeCommandFor, isSessionLive, DEAD_STATUSES } from "
 import { findTranscript, readEvents } from "./transcript.js";
 import { createSlackWatcher } from "./slack.js";
 import { createHall } from "./hall.js";
+import { createKokoro } from "./kokoro.js";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const PUBLIC = join(ROOT, "public");
@@ -57,6 +58,8 @@ const briefer = createBriefer({ broadcast });
 const sessions = createSessionManager({ broadcast, briefer });
 const slack = createSlackWatcher({ broadcast });
 const hall = createHall({ broadcast, sessions });
+// data/ is already out of git, so the model never ends up in a commit.
+const kokoro = createKokoro({ broadcast, cacheDir: join(ROOT, "data", "models") });
 
 /* ------------------------------------------------------------------ utils */
 
@@ -144,7 +147,10 @@ const server = createServer(async (req, res) => {
       });
       // Everything the page needs to draw itself, so it needs no fetch of its own.
       // `home` is where a new session works unless told otherwise.
-      const hello = { type: "hello", home: homedir(), todos: store.all().map(present), slack: slack.snapshot(), hall: hall.snapshot() };
+      const hello = {
+        type: "hello", home: homedir(), todos: store.all().map(present),
+        slack: slack.snapshot(), hall: hall.snapshot(), voice: kokoro.snapshot(),
+      };
       res.write(`data: ${JSON.stringify(hello)}\n\n`);
       clients.add(res);
       const keepAlive = setInterval(() => res.write(": ping\n\n"), 25_000);
@@ -182,6 +188,30 @@ const server = createServer(async (req, res) => {
       return slack.done(done[1])
         ? json(res, 200, { ok: true })
         : json(res, 404, { error: "no such conversation" });
+    }
+
+    // --- Alice's own voice (server/kokoro.js) -------------------------------
+    if (path === "/api/voice" && method === "GET") {
+      return json(res, 200, kokoro.snapshot());
+    }
+    // Asked by a page with her voice on. Answers at once; the page hears over
+    // the event stream when the model is ready.
+    if (path === "/api/voice/prepare" && method === "POST") {
+      kokoro.prepare();
+      return json(res, 200, kokoro.snapshot());
+    }
+    // A POST, not a GET, so the origin check above covers it: another site
+    // could otherwise make this machine read out whatever it liked.
+    if (path === "/api/speak" && method === "POST") {
+      const { text } = await readBody(req);
+      try {
+        const wav = await kokoro.speak(text, () => req.socket.destroyed);
+        if (!wav) return res.end(); // the page stopped waiting; nothing was made
+        res.writeHead(200, { "content-type": "audio/wav", "content-length": wav.length, "cache-control": "no-store" });
+        return res.end(wav);
+      } catch (err) {
+        return json(res, err.status ?? 500, { error: String(err?.message ?? err) });
+      }
     }
 
     // --- the Hall of Doors: MCP servers and skills -------------------------
