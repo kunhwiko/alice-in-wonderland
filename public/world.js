@@ -546,7 +546,7 @@ function buildGreatTree(scene, rand) {
   g.position.set(x, 0, z);
   const bark = mat(0x7a5236);
   const trunk = new THREE.LatheGeometry(
-    [V(1.5, 0, 0), V(0.95, 1, 0), V(0.62, 3, 0), V(0.66, 4.5, 0), V(0.95, 5.2, 0), V(0, 5.4, 0)].map((p) => new THREE.Vector2(p.x, p.y)), 16);
+    [V(1.5, 0, 0), V(0.95, 1, 0), V(0.62, 3, 0), V(0.6, 4.8, 0), V(0.66, 5.8, 0), V(0.95, 6.5, 0), V(0, 6.7, 0)].map((p) => new THREE.Vector2(p.x, p.y)), 16);
   g.add(mesh(trunk, bark));
   // roots spreading into the grass
   for (let i = 0; i < 6; i++) {
@@ -555,14 +555,16 @@ function buildGreatTree(scene, rand) {
     root.rotation.set(0, -a, Math.PI / 2 - 0.15);
     g.add(root);
   }
-  // All green: a pink cat in pink leaves was a cat nobody could find.
+  // All green: a pink cat in pink leaves was a cat nobody could find. And
+  // high: from where the camera looks down, leaves hanging much below 6
+  // cover his branch.
   const leaves = [0x6fae5a, 0x86c06a, 0xb8d77a, 0x5d9c4c];
   for (let i = 0; i < 7; i++) {
     const a = (i / 7) * Math.PI * 2;
     g.add(mesh(blob(1.9 + rand() * 0.8, { seed: i * 2.3 }), mat(leaves[i % leaves.length]),
-      [Math.cos(a) * 2, 6 + rand() * 1.4, Math.sin(a) * 1.7], { rot: [rand(), rand(), rand()] }));
+      [Math.cos(a) * 2, 7.3 + rand() * 1.4, Math.sin(a) * 1.7], { rot: [rand(), rand(), rand()] }));
   }
-  g.add(mesh(blob(2.6, { seed: 9 }), mat(0x9fcf72), [0, 7.8, 0]));
+  g.add(mesh(blob(2.6, { seed: 9 }), mat(0x9fcf72), [0, 9.1, 0]));
 
   // The rabbit-hole: a doorway into the trunk, facing the clearing.
   const toward = CLEARING.clone().sub(GREAT_TREE).setY(0).normalize();
@@ -579,7 +581,9 @@ function buildGreatTree(scene, rand) {
   g.add(rim);
 
   // His branch: out toward the clearing, so he lies in the open.
-  const BRANCH = { y: 3.6, len: 4.2, r0: 0.24, r1: 0.1, dir: V(-0.8, 0.06, 0.6).normalize() };
+  // Long enough that he lies out past the edge of the leaves, and thick
+  // enough for his paws: he's broader than the old branch was.
+  const BRANCH = { y: 3.6, len: 5, r0: 0.34, r1: 0.16, dir: V(-0.8, 0.06, 0.6).normalize() };
   const limb = mesh(new THREE.CylinderGeometry(BRANCH.r1, BRANCH.r0, BRANCH.len, 9), bark,
     BRANCH.dir.clone().multiplyScalar(BRANCH.len / 2).add(V(0, BRANCH.y, 0)));
   limb.quaternion.setFromUnitVectors(V(0, 1, 0), BRANCH.dir);
@@ -593,7 +597,7 @@ function buildGreatTree(scene, rand) {
   // Along the branch, belly on its top, face turned to the camera. He's built
   // head to +x; mirrored, his head leads out along a branch that points -x.
   // A big cat, but a cat: well under Alice's height, not the tree's.
-  const along = 2.9, CAT_SCALE = 0.6;
+  const along = 3.6, CAT_SCALE = 0.6;
   /** A point on top of the branch, `at` along it. */
   const perch = (at) => {
     const radius = BRANCH.r0 + (BRANCH.r1 - BRANCH.r0) * (at / BRANCH.len);
@@ -604,14 +608,23 @@ function buildGreatTree(scene, rand) {
   cat.rotation.y = Math.atan2(BRANCH.dir.z, -BRANCH.dir.x);
   scene.add(cat);
 
-  loadCheshire("/models/cheshire.glb", { length: 1.5 })
+  // The modelled Cat gets about: along the branch from near the trunk to out
+  // past the leaves, where he sits and lies down a while.
+  const out = BRANCH.dir.clone().setY(0).normalize();
+  const REST = 4.25;
+  // Where he rests, a broad knot in the branch: sitting and lying, he tucks
+  // his paws out to his sides, wider than any branch, and they want
+  // something under them. Its top level with where his paws go.
+  const knot = mesh(blob(0.44, { seed: 4.2, wobble: 0.12 }), bark, [0, 0, 0]);
+  knot.scale.set(1, 0.38, 1);
+  knot.position.copy(perch(REST)).add(V(0, -0.44 * 0.38 + 0.02, 0));
+  knot.rotation.y = Math.atan2(out.x, out.z);
+  scene.add(knot);
+  loadCheshire("/models/cheshire-cat.glb", {
+    length: 1.2,
+    branch: { at: perch, out, near: 2.7, far: REST },
+  })
     .then((model) => {
-      // The model faces +z with his tail off to +x: turned so the tail runs
-      // back along the branch toward the trunk and his face comes round to
-      // the clearing. Plumper than the old Cat, with his tail up, so further
-      // out, clear of the leaves.
-      model.group.position.copy(perch(3.55));
-      model.group.rotation.y = 0.35;
       scene.remove(cat);
       scene.add(model.group);
       current = model;
