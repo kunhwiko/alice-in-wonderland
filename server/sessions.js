@@ -8,7 +8,7 @@ import { query, renameSession } from "@anthropic-ai/claude-agent-sdk";
 import { randomUUID } from "node:crypto";
 import { store } from "./store.js";
 import { ALICE_VOICE } from "./voice.js";
-import { taleNote } from "./tales.js";
+import { taleNote, storyNote } from "./tales.js";
 import { peerMessage } from "./transcript.js";
 
 /** Async iterable you can push into after iteration has started. */
@@ -218,7 +218,7 @@ export function createSessionManager({ broadcast, briefer = null }) {
       return {
         hookSpecificOutput: {
           hookEventName: "UserPromptSubmit",
-          additionalContext: note ?? "The user has taken this session out of its tale. It's no longer grouped with those others.",
+          additionalContext: note ? note + storyNote(store.tale(todo.taleId)) : "The user has taken this session out of its tale. It's no longer grouped with those others.",
         },
       };
     };

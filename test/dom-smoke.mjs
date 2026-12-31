@@ -513,12 +513,12 @@ if (post.body?.name !== "Kyverno   guardrails") {
   nodes.archive.append = (...kids) => drawn.archive.push(...kids);
   nodes.archive.replaceChildren = () => { drawn.archive = []; };
   const cards = (kids) => kids.filter((k) => String(k.className).startsWith("card ")).length;
-  const tale = { id: "T1", name: "TALE-NAME", goal: "TALE-GOAL" };
+  const tale = { id: "T1", name: "TALE-NAME", goal: "TALE-GOAL", story: { status: "ready", text: "STORY-TEXT", at: Date.now() } };
   const inIt = { a: "experimenter", h: "verifier", g: null };
   send({ type: "hello", todos, slack, tales: [] });
   const was = { queue: cards(drawn.queue), archive: cards(drawn.archive) };
   let from = created.length;
-  send({ type: "hello", slack, tales: [tale],
+  send({ type: "hello", slack, narrator: true, tales: [tale],
     todos: todos.map((t) => (t.id in inIt ? { ...t, taleId: "T1", role: inIt[t.id] } : t)) });
   const now = created.slice(from);
   const has = (text) => now.some((x) => x.textContent === text);
@@ -545,6 +545,28 @@ if (post.body?.name !== "Kyverno   guardrails") {
   if (saved.url !== "/api/tales/T1" || saved.body.name !== "NEW-NAME" || saved.body.members.length !== 2) {
     fail(`saving a tale sent ${JSON.stringify(saved)}`);
   }
+
+  // The narrator: its story, and a message that goes only when you send it.
+  if (!has("STORY-TEXT")) fail("the story so far isn't shown");
+  const latest = (f) => created.filter(f).at(-1);
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    const r = await realFetch(url, opts);
+    return url.endsWith("/ask") ? { ok: true, json: async () => ({ ok: true, to: "a", message: "PROPOSED" }) } : r;
+  };
+  const want = latest((x) => x.dataset?.draft === "tale:T1:ask");
+  want.value = "check it";
+  want.oninput();
+  await latest((x) => x.textContent === alice.askGo).onclick();
+  if (posts.at(-1).url !== "/api/tales/T1/ask" || posts.at(-1).body.text !== "check it") fail("the narrator wasn't asked");
+  const draft = latest((x) => x.dataset?.draft === "tale:T1:message");
+  if (draft?.value !== "PROPOSED") fail("the narrator's message isn't there to read first");
+  if (posts.some((p) => p.body?.text === "PROPOSED")) fail("the narrator's message went without you");
+  draft.value = "PROPOSED, and changed";
+  draft.oninput();
+  await latest((x) => x.textContent === alice.askSend).onclick();
+  if (posts.at(-1).url !== "/api/todos/a/message" || posts.at(-1).body.text !== "PROPOSED, and changed") fail(`Send it sent ${JSON.stringify(posts.at(-1))}`);
+  globalThis.fetch = realFetch;
 
   // What sessions say to each other is shown, both ends of it.
   from = created.length;

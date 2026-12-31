@@ -5,6 +5,8 @@ import { alice } from "/alice.js";
 import { el, toast, api, DEAD } from "/ui.js";
 
 export const tales = new Map();
+/** Whether tales have a narrator at all (WONDERLAND_NARRATOR). */
+export const narrator = { on: false };
 
 /** The tale a session is in, if it's in one. */
 export const taleOf = (todo) => (todo.taleId ? tales.get(todo.taleId) ?? null : null);

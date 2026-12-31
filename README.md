@@ -100,6 +100,13 @@ conversations. A session has to be running to get a message, so after a restart
 say something to each one first. These messages don't wait for your approval,
 but whatever a session does because of one still does.
 
+Each tale has a **narrator**. It keeps *the story so far*: what's been done and
+settled, where the sessions disagree, and what's next. It's retold when one of
+them finishes or needs you, and a session that joins late is given it too. Tell
+the narrator what you want done, and it picks the session to ask and writes the
+message. You can change either, and nothing goes until you send it. It uses the
+same small model as Alice's summaries, so check anything that matters.
+
 Ending a tale only removes the grouping. Claude deletes old conversations after
 30 days unless you set `cleanupPeriodDays` in `~/.claude/settings.json`, and a
 deleted one can't be brought back.
@@ -193,7 +200,8 @@ It never slows Claude down, even when Wonderland isn't running.
 | `WONDERLAND_SLACK_DAYS` | 7 | how far back to look |
 | `WONDERLAND_SLACK_BOTS` | off | `on` includes messages from bots |
 | `WONDERLAND_BRIEFINGS` | on | `off` turns off Alice's summaries |
-| `WONDERLAND_BRIEF_MODEL` | Haiku | which model writes them |
+| `WONDERLAND_NARRATOR` | on | `off` leaves tales without a narrator |
+| `WONDERLAND_BRIEF_MODEL` | Haiku | which model writes the summaries and narrates |
 | `WONDERLAND_VOICE` | `kokoro` | `browser` uses only the browser's voices |
 | `WONDERLAND_KOKORO_VOICE` | `bf_isabella:0.7,bf_lily:0.3` | which Kokoro voice, or a blend of them |
 | `WONDERLAND_KOKORO_LIFT` | `1.12` | how much younger she sounds (`1` to `1.5`) |

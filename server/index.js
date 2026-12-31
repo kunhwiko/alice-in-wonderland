@@ -17,6 +17,7 @@ import {
 import { openInTerminal, resumeCommandFor, isSessionLive, DEAD_STATUSES } from "./terminal.js";
 import { findTranscript, readEvents } from "./transcript.js";
 import { createTales } from "./tales.js";
+import { createNarrator } from "./narrator.js";
 import { createSlackWatcher } from "./slack.js";
 import { createHall } from "./hall.js";
 import { createKokoro } from "./kokoro.js";
@@ -54,8 +55,11 @@ function broadcast(event) {
   const out = event.type === "todo" ? { ...event, todo: present(event.todo) } : event;
   const frame = `data: ${JSON.stringify(out)}\n\n`;
   for (const res of clients) res.write(frame);
+  if (event.type === "todo") narrator.notice(event.todo);
 }
 
+const narrator = createNarrator({ broadcast });
+narrator.prime();
 const briefer = createBriefer({ broadcast });
 const sessions = createSessionManager({ broadcast, briefer });
 const tales = createTales({
@@ -172,7 +176,7 @@ const server = createServer(async (req, res) => {
       // Everything the page needs to draw itself, so it needs no fetch of its own.
       // `home` is where a new session works unless told otherwise.
       const hello = {
-        type: "hello", home: homedir(), todos: store.all().map(present), tales: store.tales(),
+        type: "hello", home: homedir(), todos: store.all().map(present), tales: store.tales(), narrator: narrator.enabled,
         slack: slack.snapshot(), hall: hall.snapshot(), voice: kokoro.snapshot(), ears: ears.snapshot(),
       };
       res.write(`data: ${JSON.stringify(hello)}\n\n`);
@@ -203,12 +207,15 @@ const server = createServer(async (req, res) => {
     if (path === "/api/tales" && method === "GET") {
       return json(res, 200, { tales: store.tales() });
     }
-    const tale = path.match(/^\/api\/tales(?:\/([^/]+)(?:\/(gather|end))?)?$/);
+    const tale = path.match(/^\/api\/tales(?:\/([^/]+)(?:\/(gather|end|ask|story))?)?$/);
     if (tale && method === "POST") {
       const [, id, action] = tale;
       const r = !id ? tales.create(await readBody(req))
         : action === "gather" ? await tales.gather(id)
         : action === "end" ? tales.end(id)
+        : action === "ask" ? await narrator.ask(id, (await readBody(req)).text)
+        // Answers at once; the story arrives over the event stream.
+        : action === "story" ? (narrator.tell(id), { ok: true })
         : tales.edit(id, await readBody(req));
       return json(res, r.ok ? 200 : r.code, r.ok ? r : { error: r.reason });
     }
@@ -397,6 +404,8 @@ const server = createServer(async (req, res) => {
         }
         const { text } = await readBody(req);
         if (!text?.trim()) return json(res, 400, { error: "text is required" });
+        // It's stopped mid-turn, and wouldn't hear this until you'd answered.
+        if (todo.pending) return json(res, 409, { error: "It's waiting on your answer. Give it that first." });
         const ok = sessions.send(id, text);
         return json(res, ok ? 200 : 409, ok ? { ok: true } : { error: "could not resume" });
       }

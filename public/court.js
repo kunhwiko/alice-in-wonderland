@@ -3,10 +3,10 @@
 // more or less as it was — the decisions it renders are the ones that run
 // real commands, so it changed as little as the move allowed.
 import { alice } from "/alice.js";
-import { el, toast, api, SUITS, DEAD } from "/ui.js";
+import { el, toast, api, ago, SUITS, DEAD } from "/ui.js";
 import { deskItems, waitingTurn } from "/attention.js";
 import { markdown } from "/markdown.js";
-import { tales, taleOf, castOf, tally, needsFetching, openTaleDialog } from "/tales.js";
+import { tales, narrator, taleOf, castOf, tally, needsFetching, openTaleDialog } from "/tales.js";
 
 export const todos = new Map();
 const logs = new Map(); // todoId -> [{who, text}]
@@ -951,6 +951,95 @@ function foldTale(id, fold) {
   }
 }
 
+/**
+ * What the narrator has proposed, by tale: { busy } while it chooses, then
+ * { to, say } — `to` a session, with the message in a draft box so it can be
+ * changed, or null when all it has is something to say to you.
+ */
+const proposals = new Map();
+const askKey = (id) => `tale:${id}:ask`;
+const messageKey = (id) => `tale:${id}:message`;
+
+/** The story so far, and a box for telling the narrator what you want. */
+function renderNarrator(tale, cast) {
+  const box = el("div", { className: "narrator" });
+  const s = tale.story;
+  const reading = s?.status === "reading";
+  const again = el("button", { className: "ghost story-again", textContent: alice.storyAgain, disabled: reading });
+  again.onclick = () => api(`/api/tales/${tale.id}/story`, {});
+  box.append(el("div", { className: "story-head" },
+    el("span", { className: "field-label", textContent: alice.story }),
+    el("span", { className: "story-when", textContent: reading ? alice.storyReading : s?.at ? ago(Date.now() - s.at) : "" }),
+    again));
+  if (s?.status === "failed") box.append(el("div", { className: "sub", textContent: alice.storyFailed, title: s.error ?? "" }));
+  // Plain text, never markup: it's drawn from what the sessions read.
+  if (s?.text) {
+    box.append(el("div", { className: "story-text", textContent: s.text }),
+      el("div", { className: "briefing-caveat", textContent: alice.storyCaveat }));
+  } else if (!reading && s?.status !== "failed") {
+    box.append(el("div", { className: "sub", textContent: alice.storyNone }));
+  }
+
+  const p = proposals.get(tale.id);
+  const askable = cast.filter((t) => t.kind === "owned" && !t.closedAt);
+  if (p && !p.busy && p.to) {
+    // Sent only from here, by you, to whom you see and in the words you see.
+    const who = el("select", { className: "ask-who" },
+      ...askable.map((t) => el("option", { value: t.id, textContent: t.role ? `${t.name} (${t.role})` : t.name, selected: t.id === p.to })));
+    who.onchange = () => { p.to = who.value; };
+    const message = draftBox("textarea", messageKey(tale.id), { rows: 4 });
+    const send = el("button", { className: "primary", textContent: alice.askSend });
+    send.onclick = async () => {
+      const text = message.value.trim();
+      const to = todos.get(p.to);
+      if (!text || !to) return;
+      send.disabled = true;
+      const { ok } = await api(`/api/todos/${to.id}/message`, { text });
+      if (ok) {
+        log(to.id, "user", text);
+        proposals.delete(tale.id);
+        drafts.delete(askKey(tale.id));
+        drafts.delete(messageKey(tale.id));
+        toast(alice.askSent(to.name ?? "session"));
+      }
+      render();
+    };
+    const drop = el("button", { className: "ghost", textContent: alice.askDrop });
+    drop.onclick = () => {
+      proposals.delete(tale.id);
+      drafts.delete(messageKey(tale.id));
+      render();
+    };
+    box.append(el("div", { className: "proposal" },
+      el("div", { className: "ask-to" }, el("span", { textContent: alice.askTo }), who),
+      message, el("div", { className: "row" }, send, drop)));
+    return box;
+  }
+
+  if (p?.say) box.append(el("div", { className: "briefing" }, el("div", { className: "briefing-text", textContent: p.say })));
+  if (!askable.length) return box;
+  const want = draftBox("textarea", askKey(tale.id), { rows: 2, placeholder: alice.askPlaceholder });
+  const go = el("button", { textContent: p?.busy ? alice.askThinking : alice.askGo, disabled: Boolean(p?.busy) });
+  go.onclick = async () => {
+    const text = want.value.trim();
+    if (!text || proposals.get(tale.id)?.busy) return;
+    proposals.set(tale.id, { busy: true });
+    render();
+    const { ok, data } = await api(`/api/tales/${tale.id}/ask`, { text });
+    if (!ok) proposals.delete(tale.id);
+    else if (data.to) {
+      proposals.set(tale.id, { to: data.to });
+      drafts.set(messageKey(tale.id), data.message);
+    } else proposals.set(tale.id, { to: null, say: data.message });
+    render();
+  };
+  want.onkeydown = (e) => {
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) go.onclick();
+  };
+  box.append(want, el("div", { className: "row" }, go));
+  return box;
+}
+
 /** One tale: its name, what it's about, how it's getting on, and its cards. */
 function renderTale(tale) {
   const cast = castOf(tale, todos.values());
@@ -970,6 +1059,7 @@ function renderTale(tale) {
     el("span", { className: "tale-tally", textContent: cast.length ? alice.taleTally(n) : alice.taleEmpty })));
   if (tale.goal) box.append(el("div", { className: "tale-goal", textContent: tale.goal }));
   if (isFolded) return box;
+  if (narrator.on && cast.length) box.append(renderNarrator(tale, cast));
 
   for (const t of cast) box.append(t.closedAt ? renderClosed(t) : renderCard(t));
 
@@ -1100,11 +1190,13 @@ export function ingest(ev) {
     for (const t of ev.todos) todos.set(t.id, t);
     // Afresh: one ended while the page was away is gone.
     tales.clear();
+    narrator.on = Boolean(ev.narrator);
     for (const t of ev.tales ?? []) tales.set(t.id, t);
   } else if (ev.type === "tale") {
     tales.set(ev.tale.id, ev.tale);
   } else if (ev.type === "tale-removed") {
     tales.delete(ev.id);
+    proposals.delete(ev.id);
   } else if (ev.type === "todo") {
     todos.set(ev.todo.id, ev.todo);
   } else if (ev.type === "removed") {

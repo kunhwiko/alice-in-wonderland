@@ -1,6 +1,6 @@
 // tales.js: sessions grouped into tales, and brought back together — but
 // never one that something else has open.
-import { createTales, taleNote } from "../server/tales.js";
+import { createTales, taleNote, storyNote } from "../server/tales.js";
 
 const fail = (msg) => { console.error(`FAIL: tales — ${msg}`); process.exit(1); };
 const same = (got, want, msg) => {
@@ -114,6 +114,7 @@ const card = (id, extra = {}) => ({ id, sessionId: `s-${id}`, kind: "owned", sta
   for (const want of ["gp3", "is it safe?", "part: experimenter", '"check", the verifier: running', '"old": not running', '"tab": in a terminal']) {
     if (!note.includes(want)) fail(`the note doesn't say ${want}:\n${note}`);
   }
+  if (storyNote({}) !== "" || !storyNote({ story: { text: "It broke." } }).includes("It broke.")) fail("the story isn't passed on");
   if (note.includes("stranger")) fail("told of a session that isn't in the tale");
 }
 
