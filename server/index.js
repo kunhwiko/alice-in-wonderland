@@ -19,6 +19,7 @@ import { findTranscript, readEvents } from "./transcript.js";
 import { createSlackWatcher } from "./slack.js";
 import { createHall } from "./hall.js";
 import { createKokoro } from "./kokoro.js";
+import { createEars, RATE as EARS_RATE, MAX_SECONDS as EARS_MAX } from "./ears.js";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const PUBLIC = join(ROOT, "public");
@@ -60,6 +61,7 @@ const slack = createSlackWatcher({ broadcast });
 const hall = createHall({ broadcast, sessions });
 // data/ is already out of git, so the model never ends up in a commit.
 const kokoro = createKokoro({ broadcast, cacheDir: join(ROOT, "data", "models") });
+const ears = createEars({ broadcast, cacheDir: join(ROOT, "data", "models") });
 
 /* ------------------------------------------------------------------ utils */
 
@@ -99,6 +101,18 @@ async function readBody(req) {
   } catch {
     return {};
   }
+}
+
+/** A body as raw bytes, refused past `limit`. */
+async function readRaw(req, limit) {
+  const chunks = [];
+  let total = 0;
+  for await (const c of req) {
+    total += c.length;
+    if (total > limit) throw Object.assign(new Error("body too large"), { status: 413 });
+    chunks.push(c);
+  }
+  return Buffer.concat(chunks);
 }
 
 async function serveStatic(res, urlPath) {
@@ -149,7 +163,7 @@ const server = createServer(async (req, res) => {
       // `home` is where a new session works unless told otherwise.
       const hello = {
         type: "hello", home: homedir(), todos: store.all().map(present),
-        slack: slack.snapshot(), hall: hall.snapshot(), voice: kokoro.snapshot(),
+        slack: slack.snapshot(), hall: hall.snapshot(), voice: kokoro.snapshot(), ears: ears.snapshot(),
       };
       res.write(`data: ${JSON.stringify(hello)}\n\n`);
       clients.add(res);
@@ -209,6 +223,30 @@ const server = createServer(async (req, res) => {
         if (!wav) return res.end(); // the page stopped waiting; nothing was made
         res.writeHead(200, { "content-type": "audio/wav", "content-length": wav.length, "cache-control": "no-store" });
         return res.end(wav);
+      } catch (err) {
+        return json(res, err.status ?? 500, { error: String(err?.message ?? err) });
+      }
+    }
+
+    // --- Alice's ears (server/ears.js) ---------------------------------------
+    if (path === "/api/ears" && method === "GET") {
+      return json(res, 200, ears.snapshot());
+    }
+    if (path === "/api/ears/prepare" && method === "POST") {
+      ears.prepare();
+      return json(res, 200, ears.snapshot());
+    }
+    // 16 kHz mono float32 samples, little-endian, as the page records them.
+    // Only words come back: what they mean, and whether to act on them, is
+    // decided on the page, through the same POST /api/pending as the buttons.
+    if (path === "/api/hear" && method === "POST") {
+      try {
+        const raw = await readRaw(req, EARS_MAX * EARS_RATE * 4);
+        if (raw.length % 4) return json(res, 400, { error: "not float32 samples" });
+        const audio = new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length));
+        const text = await ears.hear(audio, () => req.socket.destroyed);
+        if (text === null) return res.end();
+        return json(res, 200, { text });
       } catch (err) {
         return json(res, err.status ?? 500, { error: String(err?.message ?? err) });
       }

@@ -190,6 +190,11 @@ h1::after {
 .place.voice { padding-inline: 12px; font-size: 16px; line-height: 1; }
 .place.voice[aria-pressed="true"] { border-color: var(--alice); background: var(--alice-wash); }
 .place.voice:disabled { opacity: .45; cursor: default; }
+/* Off, the microphone is greyed; listening right now, it breathes. */
+.place.ears[aria-pressed="false"] { filter: grayscale(1); }
+.place.ears.hearing { animation: hearing 1.2s ease-in-out infinite; }
+@keyframes hearing { 50% { box-shadow: 0 0 0 4px var(--alice-wash); border-color: var(--alice); } }
+@media (prefers-reduced-motion: reduce) { .place.ears.hearing { animation: none; outline: 2px solid var(--alice); } }
 
 /* The Court's first line: a new session, above the ones already going. */
 .court-begin { display: flex; justify-content: flex-end; margin-bottom: 16px; }

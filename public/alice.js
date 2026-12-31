@@ -213,6 +213,26 @@ export const alice = {
   // Her briefing, when she announced several at once and has to say which.
   voiceAbout: (name, text) => `About ${name}. ${text}`,
 
+  // ---- listening (listen.js) -----------------------------------------------
+  // The switch. She listens only for a moment, after she's asked.
+  earsOn: "After Alice asks whether a session may do something, she listens for a moment: say yes or no — click to stop her listening",
+  earsOff: "Alice doesn't listen — click to let her hear your yes or no after she asks",
+  earsNeedVoice: "Let me speak first (the button beside this): I only listen after I've asked",
+  earsLoading: "Alice is getting her ears ready…",
+  earsBlocked: "The browser won't let me have the microphone. Allow it for this page, then click here again.",
+  earsUnable: "I can't hear on this computer, I'm afraid",
+  earsHearing: "Listening — say yes or no",
+  earsHello: "And I'll listen, after I ask. Just say yes, or no.",
+  // What she did with what she heard: said aloud, and shown.
+  heardAllow: (name) => `Very well. ${name} may.`,
+  heardDeny: (name) => `Very well. I've told ${name} no.`,
+  heardShown: (text, what, name) =>
+    what === "allow" ? `I heard “${text}”, so ${name} may go ahead.`
+    : what === "deny" ? `I heard “${text}”, so I've told ${name} no.`
+    : `I heard “${text}” — that's not a yes or a no, so I've left it to you.`,
+  // The reason Claude is given, as with the Deny button.
+  heardDenyReason: "The user declined this action, by voice.",
+
   // ---- the Tea Party: Slack ----------------------------------------------
   teaKindDm: "dm",
   teaKindMention: "mentioned",

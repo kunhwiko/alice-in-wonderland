@@ -5,12 +5,13 @@
 // imported dynamically, so a browser without WebGL — or the smoke test, which
 // has no three.js — still gets a working page.
 import { alice } from "/alice.js";
-import { api } from "/ui.js";
+import { api, toast } from "/ui.js";
 import { ingest, render as renderCourt, todos } from "/court.js";
 import { setSlack, getSlack, renderTea, waiting as teaWaiting } from "/teaparty.js";
 import { setHall, getHall, renderHall, troubled } from "/hall.js";
 import { createNoticer, courtNews, teaNews, hallNews, lineup } from "/attention.js";
 import { createVoice, kokoroVoice, browserVoice } from "/speech.js";
+import { createEars, createHearing } from "/listen.js";
 
 /* ------------------------------------------------------------ the chrome */
 
@@ -69,6 +70,7 @@ const VOICE_KEY = "wonderland.voice";
 // being made), so the reference below is safe.
 const voiceChanged = () => {
   showVoice();
+  showEars();
   voice.wake();
 };
 // Her own voice first; the browser's while hers loads, or if it can't.
@@ -90,8 +92,11 @@ const voice = createVoice({
   ],
   lines: alice,
   // Browsers refuse to play sound for a page nobody has clicked yet; until
-  // then she holds her news, and wake() below lets it out.
-  mayStart: () => navigator.userActivation?.hasBeenActive ?? true,
+  // then she holds her news, and wake() below lets it out. And she keeps
+  // quiet while she's listening for your answer, or she'd hear herself.
+  mayStart: () => (navigator.userActivation?.hasBeenActive ?? true) && !hearing.busy,
+  // A line about a request, said to the end: listen for the answer.
+  onSaid: (item) => hearing.after(item, todos),
   on: (() => {
     try {
       return localStorage.getItem(VOICE_KEY) === "on";
@@ -128,10 +133,99 @@ function showVoice() {
 }
 $voice.onclick = () => {
   voice.set(!voice.on);
+  // She only listens after she's asked, so without her voice there's nothing to listen for.
+  if (!voice.on) hearing.stop();
   prepareOwnVoice();
   showVoice();
+  showEars();
+};
+
+/* ------------------------------------------------------------ her ears */
+
+const EARS_KEY = "wonderland.ears";
+const ears = createEars({
+  getUserMedia: navigator.mediaDevices?.getUserMedia?.bind(navigator.mediaDevices),
+  AudioContext: globalThis.AudioContext ?? globalThis.webkitAudioContext,
+  fetch: globalThis.fetch?.bind(globalThis),
+  onChange: () => showEars(),
+});
+const hearing = createHearing({
+  ears,
+  on: (() => {
+    try {
+      return localStorage.getItem(EARS_KEY) === "on";
+    } catch {
+      return false;
+    }
+  })(),
+  remember: (on) => {
+    try {
+      localStorage.setItem(EARS_KEY, on ? "on" : "off");
+    } catch {
+      // not remembered, then
+    }
+  },
+  onChange: () => {
+    showEars();
+    // The microphone has closed: anything she was holding back can be said.
+    if (!hearing.busy) voice.wake();
+  },
+  decide: answer,
+});
+
+/**
+ * What she heard, acted on: the same request the buttons would send, said
+ * aloud and shown either way, so you always know what she took you to mean.
+ */
+async function answer({ todoId, what, text }) {
+  const todo = todos.get(todoId);
+  const name = todo?.name ?? "the session";
+  const p = todo?.pending;
+  if (!what || !p) return toast(alice.heardShown(text, null, name));
+  const body = what === "allow"
+    ? { behavior: "allow", updatedInput: p.input }
+    : { behavior: "deny", message: alice.heardDenyReason };
+  // If it fails, api() says why; only what was actually done is announced.
+  const { ok } = await api(`/api/pending/${p.id}`, body);
+  if (!ok) return;
+  toast(alice.heardShown(text, what, name));
+  voice.tell(what === "allow" ? alice.heardAllow(name) : alice.heardDeny(name));
+}
+
+/** Ask the server to load her ears, if listening is on and they aren't loaded. */
+function prepareEars() {
+  if (hearing.on && ears.preparable) fetch("/api/ears/prepare", { method: "POST" }).catch(() => {});
+}
+
+const $ears = document.getElementById("ears-btn");
+function showEars() {
+  const on = hearing.on && voice.on;
+  $ears.title =
+    ears.lacking === "server" ? alice.earsUnable
+    : ears.lacking === "microphone" ? alice.earsBlocked
+    : !voice.on ? alice.earsNeedVoice
+    : hearing.busy ? alice.earsHearing
+    : !hearing.on ? alice.earsOff
+    : ears.ready ? alice.earsOn
+    : alice.earsLoading;
+  $ears.setAttribute("aria-label", $ears.title);
+  $ears.setAttribute("aria-pressed", String(on));
+  $ears.classList.toggle("hearing", hearing.busy);
+  $ears.disabled = !voice.on || ears.lacking === "server";
+}
+$ears.onclick = async () => {
+  if (hearing.on) {
+    hearing.set(false);
+    return;
+  }
+  // Asked now, while you're clicking, rather than out of the blue later.
+  if (!(await ears.ask())) return showEars();
+  hearing.set(true);
+  prepareEars();
+  voice.tell(alice.earsHello);
 };
 showVoice();
+showEars();
 for (const ev of ["pointerdown", "keydown"]) document.addEventListener(ev, () => voice.wake());
 
 /* ------------------------------------------------------------- the panel */
@@ -270,6 +364,7 @@ function render({ court = true, tea = true, hall = true } = {}) {
   if (court) {
     renderCourt();
     voice.follow(todos);
+    hearing.follow(todos);
   }
   if (tea) renderTea();
   if (hall) renderHall();
@@ -319,10 +414,17 @@ function onEvent(e) {
     prepareOwnVoice();
     return;
   }
+  if (ev.type === "ears") {
+    ears.hear(ev.ears);
+    prepareEars();
+    return;
+  }
   const hello = ev.type === "hello";
   if (hello) {
     ownVoice.hear(ev.voice);
     prepareOwnVoice();
+    ears.hear(ev.ears);
+    prepareEars();
     greeted = true;
     home = ev.home ?? home;
     setSlack(ev.slack);

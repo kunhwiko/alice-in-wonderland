@@ -237,8 +237,9 @@ export function kokoroVoice({ fetch, Audio, toUrl, revoke, onChange = () => {} }
  * @param {(on: boolean) => void} [o.remember]   keep the choice for next time
  * @param {boolean} [o.on]                       the choice kept last time
  * @param {number} [o.hold]                      how long a line waits for a better voice that's loading
+ * @param {(item: object) => void} [o.onSaid]    a line was said to the end: { text, key, todoId }
  */
-export function createVoice({ voices, lines, mayStart, remember = () => {}, on = false, hold = HOLD }) {
+export function createVoice({ voices, lines, mayStart, remember = () => {}, on = false, hold = HOLD, onSaid = () => {} }) {
   /**
    * what's still to be said: { text, key, todoId, heldAt } — the request it's
    * about, whose, and since when it's been waiting for a voice
@@ -301,7 +302,11 @@ export function createVoice({ voices, lines, mayStart, remember = () => {}, on =
       // Her own voice failed before a word was heard: say it the other way.
       const other = err && !started && voices.find((v) => v !== voice && v.state === "ready");
       if (other) play(item, other);
-      else next();
+      else {
+        // Told before the next line starts, so a listener can hold it back.
+        if (!err) onSaid(item);
+        next();
+      }
     };
     try {
       c.handle = voice.speak(item.text, done);
@@ -351,6 +356,11 @@ export function createVoice({ voices, lines, mayStart, remember = () => {}, on =
         announced.clear();
         hush();
       }
+    },
+
+    /** Say something of her own: a reply, say. Only if she's on. */
+    tell(text) {
+      say(text);
     },
 
     /** Something changed — the page was clicked, a voice became ready: carry on. */

@@ -104,6 +104,13 @@ The first time you turn her on, it downloads the model (about 330 MB) into
 browser's built-in voices. On Linux, that needs `speech-dispatcher` and
 `espeak-ng`, and Chrome started with `--enable-speech-dispatcher`.
 
+The microphone button lets her hear your answer. After she asks whether a
+session may do something, she listens for a few seconds: a short "yes" or "no"
+answers it, just like the buttons, and she tells you what she heard. The words
+are worked out on your computer too, by
+[Moonshine](https://huggingface.co/UsefulSensors/moonshine-base) (a 60 MB
+download the first time).
+
 ## The Tea Party: Slack
 
 Every five minutes, Wonderland looks for direct messages whose last word isn't
@@ -142,7 +149,7 @@ So that sessions started in a terminal show up, add this to
   "hooks": {
     "Notification": [
       { "hooks": [ { "type": "command",
-        "command": "/Users/kunhwi.ko/code/wonderland/hooks/wonderland-notify.sh",
+        "command": "/Users/kunhwi.ko/Documents/personal/ai/wonderland/hooks/wonderland-notify.sh",
         "timeout": 5 } ] }
     ]
   }
@@ -166,6 +173,7 @@ It never slows Claude down, even when Wonderland isn't running.
 | `WONDERLAND_VOICE` | `kokoro` | `browser` uses only the browser's voices |
 | `WONDERLAND_KOKORO_VOICE` | `bf_isabella:0.7,bf_lily:0.3` | which Kokoro voice, or a blend of them |
 | `WONDERLAND_KOKORO_LIFT` | `1.12` | how much younger she sounds (`1` to `1.5`) |
+| `WONDERLAND_EARS` | on | `off` stops her listening for answers |
 | `WONDERLAND_HALL` | on | `off` stops checking connected tools |
 | `WONDERLAND_HALL_POLL_MS` | 60000 | how often to check them |
 
