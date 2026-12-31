@@ -21,11 +21,12 @@ export function castOf(tale, todos) {
 /** Has it ended, so that it would have to be fetched before it could carry on? */
 export const needsFetching = (t) => Boolean(t.closedAt) || (t.kind === "external" && DEAD.includes(t.status));
 
-/** How many are waiting on you, working, resting and ended. */
+/** How many are waiting on you, working, resting, paused and ended. */
 export function tally(cast) {
-  const n = { waiting: 0, working: 0, resting: 0, ended: 0 };
+  const n = { waiting: 0, working: 0, resting: 0, paused: 0, ended: 0 };
   for (const t of cast) {
-    if (t.closedAt || DEAD.includes(t.status)) n.ended++;
+    if (!t.closedAt && t.status === "interrupted") n.paused++;
+    else if (t.closedAt || DEAD.includes(t.status)) n.ended++;
     else if (t.status === "needs-you") n.waiting++;
     else if (t.status === "working") n.working++;
     else n.resting++;

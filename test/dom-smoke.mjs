@@ -25,7 +25,7 @@ const mk = () => {
     textContent: "", className: "", href: "", src: "", value: "", disabled: false,
     style: {}, dataset: {}, onclick: null, onchange: null, onkeydown: null, onsubmit: null,
     classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
-    append() {}, replaceChildren() {}, remove() {},
+    kids: [], append(...k) { this.kids.push(...k); }, replaceChildren(...k) { this.kids = k; }, remove() {},
     addEventListener() {}, removeEventListener() {}, setAttribute() {},
     showModal() {}, close() {}, reset() {}, querySelector: () => mk(),
     cwd: { value: "" }, prompt: { value: "" }, sessionName: { value: "" }, sessionModel: { value: "" },
@@ -187,12 +187,34 @@ if (world.errands.length !== 1 || world.errands[0].text !== alice.errandStart) {
   process.exit(1);
 }
 
-// A briefing shows once: on the desk while the card is there, on the card
-// once it's left (here, a turn marked Noted).
-for (const text of ["BRIEF-PENDING", "BRIEF-TURN", "BRIEF-NOTED"]) {
-  const n = created.filter((x) => x.textContent === text).length;
+// Alice's desk: one letter laid out, the longest waiting (c); the others are
+// envelopes, with nothing in them to answer by mistake, until you open them.
+const within = (n) => (n?.kids ?? []).flat().filter(Boolean).flatMap((k) => [k, ...within(k)]);
+const onDesk = (f) => within(nodes.desk).filter(f);
+const laidOut = () => onDesk((n) => String(n.className).startsWith("desk-item"));
+const envelopes = () => onDesk((n) => n.className === "envelope");
+if (laidOut().map((n) => n.className).join() !== "desk-item desk-turn") fail(`the longest waiting should be laid out alone; got ${laidOut().map((n) => n.className)}`);
+if (envelopes().length !== 2) fail(`the other two should be in envelopes; got ${envelopes().length}`);
+if (onDesk((n) => /seal-allow/.test(n.className)).length || onDesk((n) => String(n.textContent).includes("rm -rf")).length) fail("a sealed envelope shows its command or can be answered");
+while (envelopes().length) envelopes()[0].onclick();
+if (laidOut()[0].className !== "desk-item desk-turn") fail("opening an envelope moved the letter already open");
+if (!onDesk((n) => n.textContent === "rm -rf ./cache").length) fail("an opened letter doesn't show the literal command");
+// Put one back, and out again.
+onDesk((n) => n.title === alice.reseal).at(-1).onclick();
+if (envelopes().length !== 1 || laidOut().length !== 2) fail("a letter didn't go back in its envelope");
+envelopes()[0].onclick();
+
+// Sessions nothing is running are one line until you want them.
+const quiet = () => created.filter((n) => n.className === "ghost quiet-line").at(-1);
+if (!quiet()?.textContent.includes(alice.quietOnes(3))) fail(`expected 3 not running; got ${quiet()?.textContent}`);
+quiet().onclick();
+
+// A briefing shows once: on the desk while the letter's laid out, on the card
+// otherwise (here, a turn marked Noted).
+for (const text of ["BRIEF-PENDING", "BRIEF-TURN"]) {
+  const n = onDesk((x) => x.textContent === text).length;
   if (n !== 1) {
-    console.error(`FAIL: briefing ${text} rendered ${n} times on first paint, expected exactly once`);
+    console.error(`FAIL: briefing ${text} is on the desk ${n} times, expected exactly once`);
     process.exit(1);
   }
 }
@@ -206,7 +228,7 @@ for (const text of ["BRIEF-STALE-TURN", "BRIEF-STALE-PENDING"]) {
 // Alice's desk: the permission (a), the question (j) and the finished turn (c)
 // — owned sessions waiting on you. Not the external one (i), and not the turn
 // already marked Noted (m).
-const deskItems = created.filter((n) => String(n.className).startsWith("desk-item"));
+const deskItems = laidOut();
 const kinds = deskItems.map((n) => n.className.replace("desk-item desk-", "")).sort();
 if (JSON.stringify(kinds) !== JSON.stringify(["permission", "question", "turn"])) {
   console.error(`FAIL: desk should hold one permission, one question and one turn; got ${JSON.stringify(kinds)}`);
@@ -232,9 +254,10 @@ if (![...radioNames].some((n) => n.startsWith("desk-"))) {
 
 // Card bodies only render for the open card, so the decree and the question
 // form sit behind a click. Fire every card-head handler to reach them.
-const heads = created.filter((n) => n.className === "card-head" && typeof n.onclick === "function");
+const isTile = (n) => /^tile( |$)/.test(n.className) && typeof n.onclick === "function";
+const heads = [...new Map(created.filter(isTile).map((n) => [n.dataset.draft, n])).values()];
 if (!heads.length) {
-  console.error("FAIL: no card-head nodes were created — renderCard did not run");
+  console.error("FAIL: no tiles were created — renderTile did not run");
   process.exit(1);
 }
 // Only one card is open at a time, so a card's children must be exercised
@@ -266,6 +289,9 @@ for (const head of heads) {
     terminalClicks++;
   }
 }
+
+// Off the desk, a briefing is on its card once that's open.
+if (!created.some((n) => n.textContent === "BRIEF-NOTED")) fail("a Noted turn's briefing isn't on its card");
 
 const decrees = created.filter((n) => String(n.className).startsWith("decree"));
 if (!decrees.length) {
@@ -512,7 +538,8 @@ if (post.body?.name !== "Kyverno   guardrails") {
   nodes.queue.replaceChildren = () => { drawn.queue = []; };
   nodes.archive.append = (...kids) => drawn.archive.push(...kids);
   nodes.archive.replaceChildren = () => { drawn.archive = []; };
-  const cards = (kids) => kids.filter((k) => String(k.className).startsWith("card ")).length;
+  // Tiles, however deep: that's a card for each session.
+  const cards = (kids) => kids.reduce((n, k) => n + (k && isTile(k) ? 1 : 0) + (k?.kids ? cards(k.kids) : 0), 0);
   const tale = { id: "T1", name: "TALE-NAME", goal: "TALE-GOAL", story: { status: "ready", text: "STORY-TEXT", at: Date.now() } };
   const inIt = { a: "experimenter", h: "verifier", g: null };
   send({ type: "hello", todos, slack, tales: [] });
@@ -520,14 +547,22 @@ if (post.body?.name !== "Kyverno   guardrails") {
   let from = created.length;
   send({ type: "hello", slack, narrator: true, tales: [tale],
     todos: todos.map((t) => (t.id in inIt ? { ...t, taleId: "T1", role: inIt[t.id] } : t)) });
+  // Shut to begin with: a cover, saying it needs you, and nobody on the page.
+  const book = () => created.filter((x) => /^book cover-/.test(x.className)).at(-1);
+  if (cards(drawn.tales) !== 0) fail("a tale was open before you opened it");
+  if (!book()?.kids.some((k) => k?.className === "ribbon asking")) fail("the cover doesn't show that someone inside needs you");
+  book().onclick();
+  if (cards(drawn.tales) !== 1) fail(`the open tale should show its 1 session still about; shows ${cards(drawn.tales)}`);
+  created.filter((x) => String(x.className).includes("ended-line")).at(-1).onclick();
   const now = created.slice(from);
   const has = (text) => now.some((x) => x.textContent === text);
-  if (drawn.tales.length !== 1 || !has("TALE-NAME") || !has("TALE-GOAL")) fail("the tale wasn't drawn");
+  if (drawn.tales.length !== 3 || !has("TALE-NAME") || !has("TALE-GOAL")) fail("the tale wasn't drawn");
   if (!has(alice.taleTally({ waiting: 1, working: 0, resting: 0, ended: 2 }))) fail("the tale doesn't say how its sessions are doing");
+  if (cards(drawn.tales) !== 3) fail(`the tale shows ${cards(drawn.tales)} of its 3 sessions`);
   if (cards(drawn.queue) !== was.queue - 2) fail("an open card in a tale is still drawn in the groups below");
   if (cards(drawn.archive) !== was.archive - 1) fail("an ended card in a tale is still down the rabbit-hole");
   if (!now.some((x) => x.className === "desk-tale" && x.textContent === "TALE-NAME")) fail("the desk doesn't say which tale a request is from");
-  if (now.filter((x) => x.className === "badge role" && x.textContent === "experimenter").length !== 2) fail("its part isn't on both the desk and the card");
+  if (!["badge role", "tile-role"].every((c) => now.some((x) => x.className === c && x.textContent === "experimenter"))) fail("its part isn't on both the desk and the card");
 
   const click = (text) => now.filter((x) => x.textContent === text && x.onclick).at(-1).onclick(stop);
   click(alice.taleGather);
@@ -574,9 +609,20 @@ if (post.body?.name !== "Kyverno   guardrails") {
     send({ type: "peer", todoId: id, from: "PEER-A", text: "PEER-IN" });
     send({ type: "tool", todoId: id, name: "SendMessage", input: { to: "PEER-B [4ac58e]", message: "PEER-OUT" } });
   }
-  for (const h of now.filter((x) => x.className === "card-head" && x.onclick)) h.onclick(stop);
+  for (const h of now.filter(isTile)) h.onclick(stop);
   const talk = created.slice(from).map((x) => x.textContent);
   for (const t of [alice.peerFrom("PEER-A"), "PEER-IN", "to PEER-B", "PEER-OUT"]) if (!talk.includes(t)) fail(`the conversation doesn't show ${t}`);
+
+  // One open at a time, and it stays as you left it.
+  const other = { id: "T2", name: "OTHER" };
+  send({ type: "tale", tale: other });
+  if (cards(drawn.tales) !== 0 || drawn.tales.length !== 3) fail("a tale you've just made should be the one that's open");
+  send({ type: "tale-removed", id: "T2" });
+  if (drawn.tales.length !== 2) fail("the shelf is wrong after the open tale ended");
+  book().onclick();
+  if (cards(drawn.tales) !== 3) fail("opening a tale again didn't show its sessions");
+  book().onclick();
+  if (cards(drawn.tales) !== 0) fail("clicking an open tale didn't shut it");
 
   // Ended: its cards go back where they'd otherwise be.
   send({ type: "tale-removed", id: "T1" });

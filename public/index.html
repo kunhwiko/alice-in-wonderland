@@ -67,13 +67,16 @@
           <div class="court-begin"><button id="tale-btn" class="ghost"></button><button id="new-btn" class="primary">Shall we begin?</button></div>
           <!-- Alice's desk: everything waiting on you, answerable in place -->
           <section id="desk" hidden></section>
-          <!-- Sessions that belong together (tales.js) -->
-          <section id="tales"></section>
-          <section id="queue"></section>
-          <details>
-            <summary id="archive-summary"></summary>
-            <section id="archive"></section>
-          </details>
+          <!-- Beside the desk when the panel's wide, beneath it otherwise -->
+          <div class="court-rest">
+            <!-- Sessions that belong together (tales.js) -->
+            <section id="tales"></section>
+            <section id="queue"></section>
+            <details>
+              <summary id="archive-summary"></summary>
+              <section id="archive"></section>
+            </details>
+          </div>
         </section>
         <section id="hall" class="panel-view" hidden>
           <div id="hall-status"></div>

@@ -76,6 +76,12 @@ terminal tab from outside. You can:
   answers in Alice's voice and asks before every action, so this only happens
   when you choose it.
 
+Each session is a small playing card whose suit says how it's doing: a heart
+needs you, a diamond is busy, a club is resting, and a spade isn't running.
+Click one to open it. Sessions that aren't running and aren't in a tale are
+tucked into one line beneath the others. Widen the panel (drag its left edge,
+or use the « button) to put Alice's desk and the cards side by side.
+
 You can rename any card, and Claude uses the same name for the session (in a
 terminal tab, type `/rename` there instead). To pause Claude mid-task, use **That will do**. To end
 a session, use **Off with its head!**. Ended sessions go **down the
@@ -87,6 +93,9 @@ When several sessions work on one thing (one experiments, another checks its
 results), **Group into a tale** keeps them together. Give the tale a name, say
 what it's about, and give each session a part if you like. A session can be in
 one tale at a time.
+
+Tales stand on a shelf as books. A red ribbon means someone inside needs you, a
+blue one that they're at work. Click a book to open it.
 
 Tales are saved, so after restarting your computer they're where you left
 them, including the sessions that have ended. **Bring everyone back** makes
@@ -113,10 +122,12 @@ deleted one can't be brought back.
 
 ### Alice's desk
 
-At the top of the Court is a single list of everything waiting on you, oldest
-first: approvals, questions, and finished tasks. Each comes with a two-sentence
+At the top of the Court is a desk with everything waiting on you: approvals,
+questions, and finished tasks. The oldest is laid out to answer, and the rest
+are sealed envelopes you click to open. Each letter comes with a two-sentence
 summary from Alice of what the session has been doing and what it wants, plus
-any concern she noticed. You can answer each one where it stands.
+any concern she noticed, and you can answer it where it lies. With nothing
+waiting, the desk is put away and Alice just says so in a line.
 
 Alice informs but never decides. She won't call a request safe, and the exact
 command is always shown beneath her summary. That's what you're approving.
@@ -125,7 +136,8 @@ command is always shown beneath her summary. That's what you're approving.
 
 The speaker button at the top right lets Alice speak up when a session is
 waiting on you. She says who it is, then reads her summary. She never reads the
-command itself, and she goes quiet if you answer first. It's off by default,
+command itself, but its letter opens on the desk so you can. She goes quiet if
+you answer first. It's off by default,
 since anyone nearby can hear her.
 
 Her voice is [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), an open

@@ -13,14 +13,16 @@ export const alice = {
 
   needsYou: (n) =>
     n === 1 ? "One of them is waiting on you!" : `${n} of them are waiting on you!`,
-  groupNeedsYou: "Waiting on you",
-  groupWorking: "Terribly busy",
-  groupResting: "Resting",
-  // Split out from Resting: a dead session under a heading that says "resting"
-  // reads as fine when it isn't. Only the ones that ended without being asked
-  // to (a crash, a restart): the ones you stop go down the rabbit-hole.
-  groupStopped: "Took a tumble",
+  groupLoose: "In no tale",
+  quietOnes: (n) => `${n} not running`,
   groupArchive: "Down the rabbit-hole",
+
+  // A session's small card. "Paused" is one whose process was lost (a restart,
+  // say): your next message picks it up again.
+  tileStatus: { "needs-you": "needs you", working: "busy", idle: "resting", interrupted: "paused", failed: "went wrong", gone: "tab closed", stopped: "ended" },
+  tileBack: "finished",
+  tileEnded: "ended",
+  tileHelpers: (n) => `${n} helper${n === 1 ? "" : "s"} out`,
 
   helpers: "Helpers it sent off",
   helperCount: (n, running) =>
@@ -54,6 +56,14 @@ export const alice = {
     if (m < 60) return `waiting ${m}m`;
     return `waiting ${Math.floor(m / 60)}h ${m % 60}m`;
   },
+  // A letter still in its envelope: what it's about, never the command itself.
+  envelope: {
+    permission: (tool) => `asks to use ${tool}`,
+    question: () => "has a question",
+    turn: () => "has finished",
+  },
+  unseal: "Open this letter",
+  reseal: "Put it back in its envelope",
   deskAsks: "It's asking you —",
   deskTurnBack: "It's finished, and come back to you.",
   noted: "Noted",
@@ -178,10 +188,13 @@ export const alice = {
   taleBegun: (name) => `And so begins ${name}.`,
   taleChanged: "The tale's been changed.",
   taleEdit: "Change it",
-  taleFold: "Fold it away, or open it out",
+  taleShut: "Close the book",
+  shelf: "Tales",
+  bookNew: "+ New tale",
+  bookAsking: (n) => (n === 1 ? "1 needs you" : `${n} need you`),
   taleEmpty: "Nobody's in this one yet.",
-  taleTally: ({ waiting, working, resting, ended }) =>
-    [waiting && `${waiting} waiting on you`, working && `${working} busy`, resting && `${resting} resting`, ended && `${ended} ended`]
+  taleTally: ({ waiting, working, resting, paused, ended }) =>
+    [waiting && `${waiting} waiting on you`, working && `${working} busy`, resting && `${resting} resting`, paused && `${paused} paused`, ended && `${ended} ended`]
       .filter(Boolean).join(" · "),
   taleGather: "Bring everyone back",
   taleGatherHint: "Makes its ended sessions ready to carry on here. None of them starts until you say something to it.",

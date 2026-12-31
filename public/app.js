@@ -6,7 +6,7 @@
 // has no three.js — still gets a working page.
 import { alice } from "/alice.js";
 import { api, el, toast } from "/ui.js";
-import { ingest, render as renderCourt, todos } from "/court.js";
+import { ingest, layOut, render as renderCourt, todos } from "/court.js";
 import { tales, openTaleDialog } from "/tales.js";
 import { setSlack, getSlack, renderTea, waiting as teaWaiting } from "/teaparty.js";
 import { setHall, getHall, renderHall, troubled } from "/hall.js";
@@ -96,8 +96,12 @@ const voice = createVoice({
   // then she holds her news, and wake() below lets it out. And she keeps
   // quiet while she's listening for your answer, or she'd hear herself.
   mayStart: () => (navigator.userActivation?.hasBeenActive ?? true) && !hearing.busy,
-  // A line about a request, said to the end: listen for the answer.
-  onSaid: (item) => hearing.after(item, todos),
+  // A line about a request, said to the end: put the request itself in sight,
+  // since she doesn't read it out, and listen for the answer.
+  onSaid: (item) => {
+    if (item?.todoId) layOut(item.todoId);
+    hearing.after(item, todos);
+  },
   on: (() => {
     try {
       return localStorage.getItem(VOICE_KEY) === "on";

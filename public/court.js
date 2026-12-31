@@ -69,6 +69,7 @@ function logGrip(logBox) {
 
 const $desk = document.getElementById("desk");
 const $tales = document.getElementById("tales");
+const $taleBtn = document.getElementById("tale-btn");
 const $queue = document.getElementById("queue");
 const $archive = document.getElementById("archive");
 const $archiveSummary = document.getElementById("archive-summary");
@@ -430,9 +431,8 @@ function replyBox(todo, where) {
 }
 
 /**
- * Shown on the card even when it's collapsed — not having to open each one is
- * the point. Plain text, never markup: what she says is drawn from the
- * session.
+ * On the desk, or on the open card once it's left there. Plain text, never
+ * markup: what she says is drawn from the session.
  */
 function renderBriefing(todo) {
   const b = currentBriefing(todo);
@@ -550,6 +550,64 @@ function renameButton(todo) {
 const roleBadge = (todo) =>
   taleOf(todo) && todo.role ? el("span", { className: "badge role", textContent: todo.role }) : null;
 
+/** For putting a hand in order: waiting on you, busy, resting, then the stopped. */
+function urgency(t) {
+  if (onDeskIds.has(t.id) || t.status === "needs-you") return 0;
+  return { working: 1, idle: 2 }[t.status] ?? 3;
+}
+
+/**
+ * A session at a glance: a small playing card. Everything else about it is on
+ * the full card, which opens beneath when you click.
+ */
+function renderTile(todo) {
+  const ended = Boolean(todo.closedAt);
+  // A finished turn is waiting on you too, though the session's at rest.
+  const back = !ended && todo.status === "idle" && onDeskIds.has(todo.id);
+  const isOpen = openId === todo.id;
+  const out = Object.values(todo.subagents ?? {}).filter((x) => x.status === "running").length;
+  const doing = ended ? alice.tileEnded : back ? alice.tileBack : alice.tileStatus[todo.status] ?? todo.status;
+  const suit = back ? "♥" : ended ? "♠" : SUITS[todo.status] ?? "♠";
+  const tile = el("button", {
+    className: ["tile", ended ? "ended" : todo.status, back ? "back" : "", isOpen ? "open" : ""].filter(Boolean).join(" "),
+    title: [todo.title, todo.cwd, todo.model && shortModel(todo.model)].filter(Boolean).join("\n"),
+  },
+    el("span", { className: "tile-top" },
+      el("span", { className: "tile-suit", textContent: suit }),
+      todo.kind === "external" ? el("span", { className: "tile-where", textContent: "terminal" }) : null),
+    el("span", { className: "tile-suit tile-pip", textContent: suit }),
+    el("span", { className: "tile-name", textContent: todo.name ?? "session" }),
+    taleOf(todo) && todo.role ? el("span", { className: "tile-role", textContent: todo.role }) : null,
+    el("span", { className: "tile-foot" },
+      el("span", { className: "tile-doing", textContent: out ? `${doing} · ${alice.tileHelpers(out)}` : doing }),
+      el("span", { className: "tile-suit tile-turned", textContent: suit })));
+  tile.setAttribute("aria-expanded", String(isOpen));
+  // Keeps the keyboard's place across a redraw, as the text boxes do.
+  tile.dataset.draft = `tile:${todo.id}`;
+  draftEls.set(`tile:${todo.id}`, tile);
+  cardEls.set(todo.id, tile);
+  tile.onclick = () => toggleCard(todo);
+  return tile;
+}
+
+function toggleCard(todo) {
+  openId = openId === todo.id ? null : todo.id;
+  // Opening is the moment we know the conversation is wanted.
+  if (openId === todo.id && !todo.closedAt) ensureLog(todo);
+  render();
+}
+
+/**
+ * Tiles side by side. The open one's full card comes straight after its tile:
+ * it spans the grid, and the tiles behind it fill in the row above (`dense`),
+ * so it opens beneath the row you clicked in.
+ */
+function renderHand(list) {
+  return el("div", { className: "hand" }, list.flatMap((t) =>
+    openId === t.id ? [renderTile(t), t.closedAt ? renderClosed(t) : renderCard(t)] : [renderTile(t)]));
+}
+
+/** The whole card, for the session that's open. */
 function renderCard(todo) {
   const card = el("div", { className: `card ${todo.status}` });
   cardEls.set(todo.id, card);
@@ -560,8 +618,6 @@ function renderCard(todo) {
     el("span", { className: "pip pip-br", textContent: suit })
   );
 
-  // A collapsed card gives no hint that it has helpers inside, so say so on
-  // the head — otherwise the only way to find them is to click speculatively.
   const subCount = Object.keys(todo.subagents ?? {}).length;
   const subsRunning = Object.values(todo.subagents ?? {})
     .filter((x) => x.status === "running").length;
@@ -591,24 +647,15 @@ function renderCard(todo) {
   );
   // An open card's ways out sit small in its corner, away from the reply
   // row, so Send isn't one of four buttons in a line.
-  if (openId === todo.id) {
-    head.append(el("span", { className: "card-tools" },
-      terminalButton(todo), stopButton(todo, { icon: true })));
-  }
-  head.onclick = () => {
-    openId = openId === todo.id ? null : todo.id;
-    // Opening is the moment we know the conversation is wanted.
-    if (openId === todo.id) ensureLog(todo);
-    render();
-  };
+  head.append(el("span", { className: "card-tools" },
+    terminalButton(todo), stopButton(todo, { icon: true })));
+  head.onclick = () => toggleCard(todo);
   card.append(head);
   card.append(el("div", { className: "sub", textContent: todo.title ?? STATUS_COPY[todo.status] ?? "" }));
   // A card on the desk has its briefing there, right above the decision; once
   // it's off the desk (answered, or Noted) the card is where it lives.
-  const briefing = onDeskIds.has(todo.id) ? null : renderBriefing(todo);
+  const briefing = laidOutIds.has(todo.id) ? null : renderBriefing(todo);
   if (briefing) card.append(briefing);
-
-  if (openId !== todo.id) return card;
 
   const body = el("div", { className: "body" });
 
@@ -858,8 +905,11 @@ function terminalButton(todo) {
 let waitEls = [];
 /** todo ids on the desk this render, so their cards don't repeat the briefing */
 let onDeskIds = new Set();
+/** The ones laid out in full there: only they leave their briefing to the desk. */
+let laidOutIds = new Set();
 
-function renderDeskItem({ todo, kind, since }, i) {
+function renderDeskItem(letter, foldable) {
+  const { todo, kind, since } = letter;
   const item = el("div", { className: `desk-item desk-${kind}` });
 
   const wait = el("span", { className: "desk-wait", textContent: alice.waitingFor(Date.now() - since) });
@@ -867,20 +917,28 @@ function renderDeskItem({ todo, kind, since }, i) {
   const show = el("button", { className: "ghost desk-show", textContent: alice.openCard });
   show.onclick = () => {
     openId = todo.id;
-    if (todo.taleId) foldTale(todo.taleId, false);
+    if (todo.taleId) turnTo(todo.taleId);
     ensureLog(todo);
     render();
     cardEls.get(todo.id)?.scrollIntoView?.({ behavior: "smooth", block: "start" });
   };
 
+  let fold = null;
+  if (foldable) {
+    fold = el("button", { className: "ghost desk-fold", textContent: "×", title: alice.reseal });
+    fold.setAttribute("aria-label", alice.reseal);
+    fold.onclick = () => {
+      unsealed.delete(letterKey(letter));
+      render();
+    };
+  }
+
   item.append(...[
     el("div", { className: "desk-head" },
-      el("span", { className: "desk-num", textContent: `${i + 1}.` }),
       el("span", { className: "name", textContent: todo.name ?? "session" }),
       roleBadge(todo),
       el("span", { className: "cwd mono", textContent: prettyCwd(todo.cwd), title: todo.cwd ?? "" }),
-      wait,
-      show),
+      el("span", { className: "desk-end" }, wait, show, fold)),
     taleOf(todo) ? el("div", { className: "desk-tale", textContent: taleOf(todo).name }) : null,
     el("div", { className: "desk-task", textContent: todo.title ?? "" }),
   ].filter(Boolean));
@@ -906,10 +964,52 @@ function renderDeskItem({ todo, kind, since }, i) {
   return item;
 }
 
+/**
+ * Which letters are laid out in full; the rest wait in their envelopes. Kept
+ * by request, not session, so the next thing a session asks arrives sealed.
+ * Another is only laid out for you once the desk is bare: an answer never
+ * slides a different command under a cursor already on its way to a button.
+ */
+const unsealed = new Set();
+const letterKey = ({ todo, kind }) => (kind === "turn" ? `turn:${todo.lastTurn.id}` : `req:${todo.pending.id}`);
+
+/**
+ * Lay a session's letter out, beneath any already open. Alice does this when
+ * she asks aloud: she never reads the command itself, so it must be in sight.
+ */
+export function layOut(todoId) {
+  const item = deskItems([...todos.values()].filter((t) => !t.closedAt)).find((x) => x.todo.id === todoId);
+  if (!item || unsealed.has(letterKey(item))) return;
+  unsealed.add(letterKey(item));
+  render();
+}
+
+/** A letter not opened yet: who it's from and what about, and nothing to answer. */
+function renderEnvelope(item) {
+  const { todo, kind, since } = item;
+  const wait = el("span", { className: "envelope-wait", textContent: alice.waitingFor(Date.now() - since) });
+  waitEls.push({ node: wait, since });
+  const envelope = el("button", { className: "envelope", title: alice.unseal },
+    el("span", { className: "envelope-name", textContent: todo.name ?? "session" }),
+    el("span", { className: "envelope-about", textContent: alice.envelope[kind]?.(todo.pending?.toolName) ?? "" }),
+    wait);
+  envelope.dataset.draft = `envelope:${letterKey(item)}`; // keeps the keyboard's place
+  draftEls.set(envelope.dataset.draft, envelope);
+  envelope.onclick = () => layOut(todo.id);
+  return envelope;
+}
+
 function renderDesk(open) {
   waitEls = [];
   const items = deskItems(open);
   const onDesk = (onDeskIds = new Set(items.map((x) => x.todo.id)));
+
+  const byKey = new Map(items.map((x) => [letterKey(x), x]));
+  for (const k of unsealed) if (!byKey.has(k)) unsealed.delete(k);
+  if (!unsealed.size && items.length) unsealed.add(letterKey(items[0]));
+  const letters = [...unsealed].map((k) => byKey.get(k));
+  const sealed = items.filter((x) => !unsealed.has(letterKey(x)));
+  laidOutIds = new Set(letters.map((x) => x.todo.id));
 
   const names = (list) => list.map((t) => t.name ?? "session").join(", ");
   const busy = open.filter((t) => t.status === "working");
@@ -917,14 +1017,20 @@ function renderDesk(open) {
   const terminal = open.filter((t) => t.kind === "external" && t.status === "needs-you");
 
   const lines = [items.length ? alice.deskWaiting(items.length) : alice.deskClear];
-  if (busy.length) lines.push(alice.deskBusy(names(busy)));
-  if (resting.length) lines.push(alice.deskResting(names(resting)));
+  if (items.length) {
+    if (busy.length) lines.push(alice.deskBusy(names(busy)));
+    if (resting.length) lines.push(alice.deskResting(names(resting)));
+  } else if (busy.length || resting.length) {
+    // With no post there's no desk, only a line from her: counts will do.
+    lines.push(`${alice.taleTally({ working: busy.length, resting: resting.length })}.`);
+  }
   if (terminal.length) lines.push(alice.deskTerminal(terminal.length));
 
-  $desk.replaceChildren(
+  $desk.replaceChildren(...[
     el("div", { className: "desk-say" }, lines.join(" ")),
-    ...items.map(renderDeskItem)
-  );
+    ...letters.map((x) => renderDeskItem(x, letters.length > 1)),
+    sealed.length ? el("div", { className: "desk-post" }, sealed.map(renderEnvelope)) : null,
+  ].filter(Boolean));
   $desk.classList.toggle("has-items", items.length > 0);
 }
 
@@ -934,21 +1040,84 @@ setInterval(() => {
 
 /* ----------------------------------------------------------------- tales */
 
-/** Tales folded down to their heading. Kept in this browser, like the widths. */
-const FOLD_KEY = "wonderland.foldedTales";
-let folded = new Set();
+/**
+ * The tale lying open, if one is: one at a time, so the page stays short.
+ * Which one is kept in this browser, like the widths.
+ */
+const TALE_KEY = "wonderland.openTale";
+let openTale = null;
 try {
-  folded = new Set(JSON.parse(localStorage.getItem(FOLD_KEY)) ?? []);
+  openTale = localStorage.getItem(TALE_KEY) || null;
 } catch {
-  // no storage: all open
+  // no storage: all shut
 }
-function foldTale(id, fold) {
-  fold ? folded.add(id) : folded.delete(id);
+function turnTo(id) {
+  openTale = id;
   try {
-    localStorage.setItem(FOLD_KEY, JSON.stringify([...folded]));
+    localStorage.setItem(TALE_KEY, id ?? "");
   } catch {
     // not remembered, then
   }
+}
+/** Whether the sessions in no tale that aren't running are laid out too. */
+let quietShown = false;
+/** Tales whose ended sessions are laid out too. */
+const endedShown = new Set();
+
+/**
+ * A cover for each tale. From its id, so a tale keeps its colour, except that
+ * one already taken goes to the next free while there is one.
+ */
+const COVERS = 6;
+function coversOf(list) {
+  const taken = new Set();
+  return new Map(list.map((t) => {
+    let n = [...t.id].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 0) % COVERS;
+    for (let i = 0; i < COVERS && taken.has(n); i++) n = (n + 1) % COVERS;
+    taken.add(n);
+    return [t.id, n];
+  }));
+}
+
+/** A tale, shut: its cover, with a ribbon if something's going on inside. */
+function renderBook(tale, cover) {
+  const cast = castOf(tale, todos.values());
+  const n = tally(cast);
+  const asking = cast.filter((t) => !t.closedAt && urgency(t) === 0).length;
+  const ribbon = asking ? "asking" : n.working ? "working" : null;
+  const isOpen = openTale === tale.id;
+  const book = el("button", { className: `book cover-${cover}${isOpen ? " open" : ""}`, title: tale.goal || tale.name },
+    ribbon ? el("span", { className: `ribbon ${ribbon}` }) : null,
+    el("span", { className: "book-name", textContent: tale.name }),
+    el("span", {
+      className: "book-doing",
+      textContent: asking ? alice.bookAsking(asking) : cast.length ? alice.taleTally(n) : alice.taleEmpty,
+    }));
+  book.setAttribute("aria-expanded", String(isOpen));
+  book.dataset.draft = `book:${tale.id}`; // keeps the keyboard's place, as a tile does
+  draftEls.set(book.dataset.draft, book);
+  book.onclick = () => {
+    turnTo(isOpen ? null : tale.id);
+    render();
+  };
+  return book;
+}
+
+/** The shelf, and beneath it whichever tale is open. */
+function renderTales() {
+  const list = [...tales.values()];
+  // With no shelf yet, making the first one is a button up top.
+  $taleBtn.hidden = list.length > 0;
+  if (!list.length) return $tales.replaceChildren();
+  const covers = coversOf(list);
+  const fresh = el("button", { className: "ghost", textContent: alice.bookNew });
+  fresh.onclick = () => openTaleDialog(todos.values());
+  const open = tales.get(openTale);
+  $tales.replaceChildren(...[
+    el("div", { className: "group-label shelf-label" }, alice.shelf, fresh),
+    el("div", { className: "shelf" }, list.map((t) => renderBook(t, covers.get(t.id)))),
+    open ? renderTale(open, covers.get(open.id)) : null,
+  ].filter(Boolean));
 }
 
 /**
@@ -960,9 +1129,29 @@ const proposals = new Map();
 const askKey = (id) => `tale:${id}:ask`;
 const messageKey = (id) => `tale:${id}:message`;
 
-/** The story so far, and a box for telling the narrator what you want. */
-function renderNarrator(tale, cast) {
-  const box = el("div", { className: "narrator" });
+/**
+ * The story as a manuscript page: the narrator's own headings (server/
+ * narrator.js) are notes in the margin. A line without one carries on from
+ * the line above, and a story with none at all is just its words.
+ */
+function renderFolio(text) {
+  const parts = [];
+  for (const line of text.split("\n").map((l) => l.trim()).filter(Boolean)) {
+    const [, note, rest] = /^(Done|Settled|At odds|Next):\s*(.*)$/i.exec(line) ?? [];
+    if (note) parts.push({ note, text: rest });
+    else if (parts.length) parts.at(-1).text += `${parts.at(-1).text ? "\n" : ""}${line}`;
+    else parts.push({ note: null, text: line });
+  }
+  const noted = parts.some((p) => p.note);
+  return el("div", { className: `folio${noted ? " noted" : ""}` }, parts.map((p) =>
+    el("div", { className: `folio-line${/^next$/i.test(p.note ?? "") ? " next" : ""}` },
+      noted ? el("span", { className: "folio-note", textContent: p.note ?? "" }) : null,
+      el("div", { className: "folio-text", textContent: p.text }))));
+}
+
+/** The story so far. */
+function renderStory(tale) {
+  const box = el("div", { className: "story" });
   const s = tale.story;
   const reading = s?.status === "reading";
   const again = el("button", { className: "ghost story-again", textContent: alice.storyAgain, disabled: reading });
@@ -974,12 +1163,17 @@ function renderNarrator(tale, cast) {
   if (s?.status === "failed") box.append(el("div", { className: "sub", textContent: alice.storyFailed, title: s.error ?? "" }));
   // Plain text, never markup: it's drawn from what the sessions read.
   if (s?.text) {
-    box.append(el("div", { className: "story-text", textContent: s.text }),
+    box.append(renderFolio(s.text),
       el("div", { className: "briefing-caveat", textContent: alice.storyCaveat }));
   } else if (!reading && s?.status !== "failed") {
     box.append(el("div", { className: "sub", textContent: alice.storyNone }));
   }
+  return box;
+}
 
+/** A box for telling the narrator what you want, then what it would send. */
+function renderAsk(tale, cast) {
+  const box = el("div", { className: "ask" });
   const p = proposals.get(tale.id);
   const askable = cast.filter((t) => t.kind === "owned" && !t.closedAt);
   if (p && !p.busy && p.to) {
@@ -1040,28 +1234,48 @@ function renderNarrator(tale, cast) {
   return box;
 }
 
-/** One tale: its name, what it's about, how it's getting on, and its cards. */
-function renderTale(tale) {
+/** One tale, open: the story, its cards, and the narrator to tell things to. */
+function renderTale(tale, cover) {
   const cast = castOf(tale, todos.values());
   const n = tally(cast);
-  const isFolded = folded.has(tale.id);
-  const box = el("section", { className: `tale${n.waiting ? " waiting" : ""}` });
+  const box = el("section", { className: `tale cover-${cover}` });
 
-  const fold = el("button", { className: "tale-fold", title: alice.taleFold },
-    el("span", { className: "tale-arrow", textContent: isFolded ? "▸" : "▾" }),
-    el("span", { className: "tale-name", textContent: tale.name }));
-  fold.setAttribute("aria-expanded", String(!isFolded));
-  fold.onclick = () => {
-    foldTale(tale.id, !isFolded);
+  const shut = el("button", { className: "tale-shut", textContent: "×", title: alice.taleShut });
+  shut.setAttribute("aria-label", alice.taleShut);
+  shut.onclick = () => {
+    turnTo(null);
     render();
   };
-  box.append(el("div", { className: "tale-head" }, fold,
-    el("span", { className: "tale-tally", textContent: cast.length ? alice.taleTally(n) : alice.taleEmpty })));
+  box.append(el("div", { className: "tale-head" },
+    el("span", { className: "tale-name", textContent: tale.name }),
+    el("span", { className: "tale-tally", textContent: cast.length ? alice.taleTally(n) : alice.taleEmpty }),
+    shut));
   if (tale.goal) box.append(el("div", { className: "tale-goal", textContent: tale.goal }));
-  if (isFolded) return box;
-  if (narrator.on && cast.length) box.append(renderNarrator(tale, cast));
 
-  for (const t of cast) box.append(t.closedAt ? renderClosed(t) : renderCard(t));
+  // The ended are a line you can open, unless there's nobody else to show.
+  const over = (t) => Boolean(t.closedAt) || (DEAD.includes(t.status) && t.status !== "interrupted");
+  const ended = cast.filter(over);
+  const about = cast.filter((t) => !over(t));
+  const showEnded = !about.length || endedShown.has(tale.id) || ended.some((t) => t.id === openId);
+  const hands = el("div", { className: "tale-cast" });
+  if (about.length) hands.append(renderHand(about));
+  if (about.length && ended.length) {
+    const more = el("button", { className: "ghost ended-line", textContent: `${showEnded ? "▾" : "▸"} ${alice.taleTally({ ended: ended.length })}` });
+    more.setAttribute("aria-expanded", String(showEnded));
+    more.onclick = () => {
+      if (showEnded) {
+        endedShown.delete(tale.id);
+        if (ended.some((t) => t.id === openId)) openId = null;
+      } else endedShown.add(tale.id);
+      render();
+    };
+    hands.append(more);
+  }
+  if (ended.length && showEnded) hands.append(renderHand(ended));
+
+  const told = narrator.on && cast.length;
+  box.append(el("div", { className: "pages" },
+    told ? renderStory(tale) : null, cast.length ? hands : null, told ? renderAsk(tale, cast) : null));
 
   const change = el("button", { className: "ghost", textContent: alice.taleEdit });
   change.onclick = () => openTaleDialog(todos.values(), tale);
@@ -1091,12 +1305,14 @@ function renderTale(tale) {
 
 /** A card that's been put away: down the rabbit-hole, or in its tale. */
 function renderClosed(t) {
-  const row = el("div", { className: `card put-away ${t.status}` },
-    el("div", { className: "card-head" },
-      el("span", { className: "name", textContent: t.name ?? "session" }),
-      roleBadge(t),
-      el("span", { className: `badge ${t.status}`, textContent: t.status }),
-      el("span", { className: "cwd mono", textContent: prettyCwd(t.cwd), title: t.cwd ?? "" })));
+  const head = el("div", { className: "card-head" },
+    el("span", { className: "name", textContent: t.name ?? "session" }),
+    roleBadge(t),
+    el("span", { className: `badge ${t.status}`, textContent: t.status }),
+    el("span", { className: "cwd mono", textContent: prettyCwd(t.cwd), title: t.cwd ?? "" }));
+  head.onclick = () => toggleCard(t);
+  const row = el("div", { className: `card ${t.status}` }, head,
+    t.title ? el("div", { className: "sub", textContent: t.title }) : null);
   const b = el("button", { className: "ghost", textContent: alice.reopen });
   b.onclick = async () => { await api(`/api/todos/${t.id}/reopen`, {}); toast(alice.reopened); };
   // Everything here has ended, except a card closed back when Close only
@@ -1116,11 +1332,6 @@ function render() {
   const open = [...todos.values()].filter((t) => !t.closedAt);
   // A card in a tale is drawn there, and only there.
   const loose = open.filter((t) => !taleOf(t));
-  const needs = loose.filter((t) => t.status === "needs-you");
-  const working = loose.filter((t) => t.status === "working");
-  const rest = loose.filter((t) => t.status === "idle");
-  // Everything without a suit of its own has stopped, one way or another.
-  const stopped = loose.filter((t) => !(t.status in SUITS));
 
   $queue.replaceChildren();
 
@@ -1130,26 +1341,35 @@ function render() {
     $desk.hidden = false;
   } else {
     onDeskIds = new Set();
+    laidOutIds = new Set();
     $desk.replaceChildren();
     $desk.hidden = true;
     if (!tales.size) $queue.append(el("div", { className: "empty", textContent: alice.empty }));
   }
   // After the desk, which decides which cards leave their briefing to it.
-  $tales.replaceChildren(...[...tales.values()].map(renderTale));
+  renderTales();
 
-  // `key` picks the suit CSS draws beside the heading.
-  const group = (key, label, items, count) => {
-    if (!items.length) return;
-    const l = el("div", { className: `group-label g-${key}` }, label);
-    if (count) l.append(el("span", { className: "count", textContent: String(items.length) }));
-    $queue.append(l);
-    for (const t of items) $queue.append(renderCard(t));
-  };
-
-  group("needs", alice.groupNeedsYou, needs, true);
-  group("working", alice.groupWorking, working);
-  group("resting", alice.groupResting, rest);
-  group("stopped", alice.groupStopped, stopped);
+  // Whoever needs you first; each one's suit says how it's doing.
+  if (loose.length) {
+    if (tales.size) $queue.append(el("div", { className: "group-label" }, alice.groupLoose));
+    // The ones nothing is running are a line you can open; one that went
+    // wrong isn't among them, since you'd want to see that.
+    const quiet = loose.filter((t) => ["interrupted", "gone", "stopped"].includes(t.status));
+    const about = loose.filter((t) => !quiet.includes(t));
+    const showQuiet = quietShown || quiet.some((t) => t.id === openId);
+    if (about.length) $queue.append(renderHand(about.sort((a, b) => urgency(a) - urgency(b))));
+    if (quiet.length) {
+      const more = el("button", { className: "ghost quiet-line", textContent: `${showQuiet ? "▾" : "▸"} ${alice.quietOnes(quiet.length)}` });
+      more.setAttribute("aria-expanded", String(showQuiet));
+      more.onclick = () => {
+        quietShown = !showQuiet;
+        if (showQuiet && quiet.some((t) => t.id === openId)) openId = null;
+        render();
+      };
+      $queue.append(more);
+      if (showQuiet) $queue.append(renderHand(quiet));
+    }
+  }
 
   const closed = [...todos.values()].filter((t) => t.closedAt && !taleOf(t));
   $archiveSummary.textContent = `${alice.groupArchive} (${closed.length})`;
@@ -1172,7 +1392,7 @@ function render() {
       )
     );
   }
-  for (const t of closed) $archive.append(renderClosed(t));
+  if (closed.length) $archive.append(renderHand(closed));
 
   restoreFocus(focus);
 }
@@ -1193,10 +1413,13 @@ export function ingest(ev) {
     narrator.on = Boolean(ev.narrator);
     for (const t of ev.tales ?? []) tales.set(t.id, t);
   } else if (ev.type === "tale") {
+    // One you've just made is what you want to see.
+    if (!tales.has(ev.tale.id)) turnTo(ev.tale.id);
     tales.set(ev.tale.id, ev.tale);
   } else if (ev.type === "tale-removed") {
     tales.delete(ev.id);
     proposals.delete(ev.id);
+    if (openTale === ev.id) turnTo(null);
   } else if (ev.type === "todo") {
     todos.set(ev.todo.id, ev.todo);
   } else if (ev.type === "removed") {
