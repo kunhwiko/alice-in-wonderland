@@ -3,9 +3,10 @@
 // more or less as it was — the decisions it renders are the ones that run
 // real commands, so it changed as little as the move allowed.
 import { alice } from "/alice.js";
-import { el, toast, api, SUITS } from "/ui.js";
+import { el, toast, api, SUITS, DEAD } from "/ui.js";
 import { deskItems, waitingTurn } from "/attention.js";
 import { markdown } from "/markdown.js";
+import { tales, taleOf, castOf, tally, needsFetching, openTaleDialog } from "/tales.js";
 
 export const todos = new Map();
 const logs = new Map(); // todoId -> [{who, text}]
@@ -67,6 +68,7 @@ function logGrip(logBox) {
 }
 
 const $desk = document.getElementById("desk");
+const $tales = document.getElementById("tales");
 const $queue = document.getElementById("queue");
 const $archive = document.getElementById("archive");
 const $archiveSummary = document.getElementById("archive-summary");
@@ -122,9 +124,9 @@ function restoreFocus(f) {
   n.setSelectionRange?.(f.start, f.end);
 }
 
-function log(todoId, who, text, md = false) {
+function log(todoId, who, text, md = false, label = who) {
   if (!logs.has(todoId)) logs.set(todoId, []);
-  logs.get(todoId).push({ who, text, md });
+  logs.get(todoId).push({ who, text, md, label });
 }
 
 /**
@@ -135,6 +137,11 @@ function log(todoId, who, text, md = false) {
 function logEntry(ev) {
   // Claude writes markdown; what you typed is shown as you typed it.
   if (ev.type === "message") return { who: ev.role, text: ev.text, md: ev.role === "assistant" };
+  if (ev.type === "peer") return { who: "peer", label: alice.peerFrom(ev.from), text: ev.text };
+  // What one session says to another is worth reading, unlike most calls.
+  if (ev.type === "tool" && ev.name === "SendMessage" && typeof ev.input?.message === "string") {
+    return { who: "peer", label: alice.peerTo(ev.input.to), text: ev.input.message };
+  }
   if (ev.type === "tool") return { who: "assistant", text: `→ ${ev.name}` };
   if (ev.type === "error") return { who: "assistant", text: `error: ${ev.error}` };
   return null;
@@ -377,7 +384,7 @@ function renderLog(todo) {
   for (const e of entries) {
     logBox.append(
       el("div", { className: `msg ${e.who}` },
-        el("div", { className: "who", textContent: e.who }),
+        el("div", { className: "who", textContent: e.label ?? e.who }),
         e.md ? el("div", { className: "text" }, markdown(e.text)) : el("div", { className: "text", textContent: e.text })
       )
     );
@@ -539,6 +546,10 @@ function renameButton(todo) {
   return b;
 }
 
+/** Its part in its tale, if it was given one. */
+const roleBadge = (todo) =>
+  taleOf(todo) && todo.role ? el("span", { className: "badge role", textContent: todo.role }) : null;
+
 function renderCard(todo) {
   const card = el("div", { className: `card ${todo.status}` });
   cardEls.set(todo.id, card);
@@ -560,6 +571,7 @@ function renderCard(todo) {
     { className: "card-head" },
     nameField(todo),
     renameButton(todo),
+    roleBadge(todo),
     el("span", { className: `badge ${todo.status}`, textContent: todo.status }),
     todo.kind === "external" ? el("span", { className: "badge external", textContent: "terminal" }) : null,
     todo.model
@@ -652,8 +664,6 @@ function renderCard(todo) {
   card.append(body);
   return card;
 }
-
-const DEAD = ["stopped", "gone", "failed", "interrupted"];
 
 /** A small square button showing only a glyph (drawn in style.css); its words are its tooltip. */
 const glyph = (name) => el("span", { className: `glyph glyph-${name}` });
@@ -857,20 +867,23 @@ function renderDeskItem({ todo, kind, since }, i) {
   const show = el("button", { className: "ghost desk-show", textContent: alice.openCard });
   show.onclick = () => {
     openId = todo.id;
+    if (todo.taleId) foldTale(todo.taleId, false);
     ensureLog(todo);
     render();
     cardEls.get(todo.id)?.scrollIntoView?.({ behavior: "smooth", block: "start" });
   };
 
-  item.append(
+  item.append(...[
     el("div", { className: "desk-head" },
       el("span", { className: "desk-num", textContent: `${i + 1}.` }),
       el("span", { className: "name", textContent: todo.name ?? "session" }),
+      roleBadge(todo),
       el("span", { className: "cwd mono", textContent: prettyCwd(todo.cwd), title: todo.cwd ?? "" }),
       wait,
       show),
-    el("div", { className: "desk-task", textContent: todo.title ?? "" })
-  );
+    taleOf(todo) ? el("div", { className: "desk-tale", textContent: taleOf(todo).name }) : null,
+    el("div", { className: "desk-task", textContent: todo.title ?? "" }),
+  ].filter(Boolean));
 
   const briefing = renderBriefing(todo);
   if (briefing) item.append(briefing);
@@ -919,6 +932,90 @@ setInterval(() => {
   for (const { node, since } of waitEls) node.textContent = alice.waitingFor(Date.now() - since);
 }, 30_000);
 
+/* ----------------------------------------------------------------- tales */
+
+/** Tales folded down to their heading. Kept in this browser, like the widths. */
+const FOLD_KEY = "wonderland.foldedTales";
+let folded = new Set();
+try {
+  folded = new Set(JSON.parse(localStorage.getItem(FOLD_KEY)) ?? []);
+} catch {
+  // no storage: all open
+}
+function foldTale(id, fold) {
+  fold ? folded.add(id) : folded.delete(id);
+  try {
+    localStorage.setItem(FOLD_KEY, JSON.stringify([...folded]));
+  } catch {
+    // not remembered, then
+  }
+}
+
+/** One tale: its name, what it's about, how it's getting on, and its cards. */
+function renderTale(tale) {
+  const cast = castOf(tale, todos.values());
+  const n = tally(cast);
+  const isFolded = folded.has(tale.id);
+  const box = el("section", { className: `tale${n.waiting ? " waiting" : ""}` });
+
+  const fold = el("button", { className: "tale-fold", title: alice.taleFold },
+    el("span", { className: "tale-arrow", textContent: isFolded ? "▸" : "▾" }),
+    el("span", { className: "tale-name", textContent: tale.name }));
+  fold.setAttribute("aria-expanded", String(!isFolded));
+  fold.onclick = () => {
+    foldTale(tale.id, !isFolded);
+    render();
+  };
+  box.append(el("div", { className: "tale-head" }, fold,
+    el("span", { className: "tale-tally", textContent: cast.length ? alice.taleTally(n) : alice.taleEmpty })));
+  if (tale.goal) box.append(el("div", { className: "tale-goal", textContent: tale.goal }));
+  if (isFolded) return box;
+
+  for (const t of cast) box.append(t.closedAt ? renderClosed(t) : renderCard(t));
+
+  const change = el("button", { className: "ghost", textContent: alice.taleEdit });
+  change.onclick = () => openTaleDialog(todos.values(), tale);
+  let gather = null;
+  if (cast.some(needsFetching)) {
+    gather = el("button", { textContent: alice.taleGather, title: alice.taleGatherHint });
+    gather.onclick = async () => {
+      gather.disabled = true;
+      const { ok, data } = await api(`/api/tales/${tale.id}/gather`, {});
+      if (ok) toast(alice.taleGathered(data));
+      gather.disabled = false;
+    };
+  }
+  const end = confirmButton({
+    label: alice.taleEnd,
+    confirmLabel: alice.forgetConfirm,
+    className: "ghost-danger",
+    warn: alice.taleEndWarn,
+    run: async () => {
+      const { ok } = await api(`/api/tales/${tale.id}/end`, {});
+      if (ok) toast(alice.taleEnded);
+    },
+  });
+  box.append(el("div", { className: "row tale-tools" }, gather, change, end));
+  return box;
+}
+
+/** A card that's been put away: down the rabbit-hole, or in its tale. */
+function renderClosed(t) {
+  const row = el("div", { className: `card put-away ${t.status}` },
+    el("div", { className: "card-head" },
+      el("span", { className: "name", textContent: t.name ?? "session" }),
+      roleBadge(t),
+      el("span", { className: `badge ${t.status}`, textContent: t.status }),
+      el("span", { className: "cwd mono", textContent: prettyCwd(t.cwd), title: t.cwd ?? "" })));
+  const b = el("button", { className: "ghost", textContent: alice.reopen });
+  b.onclick = async () => { await api(`/api/todos/${t.id}/reopen`, {}); toast(alice.reopened); };
+  // Everything here has ended, except a card closed back when Close only
+  // hid it: that one may still be running, and keeps its way to stop.
+  const alive = !DEAD.includes(t.status);
+  row.append(el("div", { className: "row" }, b, alive ? stopButton(t) : null, forgetButton(t)));
+  return row;
+}
+
 /* ---------------------------------------------------------------- render */
 
 function render() {
@@ -927,11 +1024,13 @@ function render() {
   cardEls = new Map();
 
   const open = [...todos.values()].filter((t) => !t.closedAt);
-  const needs = open.filter((t) => t.status === "needs-you");
-  const working = open.filter((t) => t.status === "working");
-  const rest = open.filter((t) => t.status === "idle");
+  // A card in a tale is drawn there, and only there.
+  const loose = open.filter((t) => !taleOf(t));
+  const needs = loose.filter((t) => t.status === "needs-you");
+  const working = loose.filter((t) => t.status === "working");
+  const rest = loose.filter((t) => t.status === "idle");
   // Everything without a suit of its own has stopped, one way or another.
-  const stopped = open.filter((t) => !(t.status in SUITS));
+  const stopped = loose.filter((t) => !(t.status in SUITS));
 
   $queue.replaceChildren();
 
@@ -943,8 +1042,10 @@ function render() {
     onDeskIds = new Set();
     $desk.replaceChildren();
     $desk.hidden = true;
-    $queue.append(el("div", { className: "empty", textContent: alice.empty }));
+    if (!tales.size) $queue.append(el("div", { className: "empty", textContent: alice.empty }));
   }
+  // After the desk, which decides which cards leave their briefing to it.
+  $tales.replaceChildren(...[...tales.values()].map(renderTale));
 
   // `key` picks the suit CSS draws beside the heading.
   const group = (key, label, items, count) => {
@@ -960,7 +1061,7 @@ function render() {
   group("resting", alice.groupResting, rest);
   group("stopped", alice.groupStopped, stopped);
 
-  const closed = [...todos.values()].filter((t) => t.closedAt);
+  const closed = [...todos.values()].filter((t) => t.closedAt && !taleOf(t));
   $archiveSummary.textContent = `${alice.groupArchive} (${closed.length})`;
   $archive.replaceChildren();
   if (!closed.length) {
@@ -981,20 +1082,7 @@ function render() {
       )
     );
   }
-  for (const t of closed) {
-    const row = el("div", { className: `card ${t.status}` },
-      el("div", { className: "card-head" },
-        el("span", { className: "name", textContent: t.name ?? "session" }),
-        el("span", { className: `badge ${t.status}`, textContent: t.status }),
-        el("span", { className: "cwd mono", textContent: prettyCwd(t.cwd), title: t.cwd ?? "" })));
-    const b = el("button", { className: "ghost", textContent: alice.reopen });
-    b.onclick = async () => { await api(`/api/todos/${t.id}/reopen`, {}); toast(alice.reopened); };
-    // Everything here has ended, except a card closed back when Close only
-    // hid it: that one may still be running, and keeps its way to stop.
-    const alive = !DEAD.includes(t.status);
-    row.append(el("div", { className: "row" }, b, alive ? stopButton(t) : null, forgetButton(t)));
-    $archive.append(row);
-  }
+  for (const t of closed) $archive.append(renderClosed(t));
 
   restoreFocus(focus);
 }
@@ -1010,6 +1098,13 @@ function render() {
 export function ingest(ev) {
   if (ev.type === "hello") {
     for (const t of ev.todos) todos.set(t.id, t);
+    // Afresh: one ended while the page was away is gone.
+    tales.clear();
+    for (const t of ev.tales ?? []) tales.set(t.id, t);
+  } else if (ev.type === "tale") {
+    tales.set(ev.tale.id, ev.tale);
+  } else if (ev.type === "tale-removed") {
+    tales.delete(ev.id);
   } else if (ev.type === "todo") {
     todos.set(ev.todo.id, ev.todo);
   } else if (ev.type === "removed") {
@@ -1020,7 +1115,7 @@ export function ingest(ev) {
   } else {
     const entry = logEntry(ev);
     if (!entry) return false;
-    log(ev.todoId, entry.who, entry.text, entry.md);
+    log(ev.todoId, entry.who, entry.text, entry.md, entry.label);
     return ev.todoId === openId;
   }
   return true;

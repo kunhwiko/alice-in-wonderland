@@ -75,6 +75,7 @@ export function startWatching(todo, broadcast) {
     onEvents: (events) => {
       for (const e of events) {
         if (e.kind === "message") broadcast({ type: "message", todoId: todo.id, role: e.role, text: e.text });
+        else if (e.kind === "peer") broadcast({ type: "peer", todoId: todo.id, from: e.from, text: e.text });
         else if (e.kind === "tool") broadcast({ type: "tool", todoId: todo.id, name: e.name, input: e.input });
       }
     },
@@ -170,19 +171,25 @@ export async function stopExternal(todo) {
   return { ok: false, reason: "nothing left to stop" };
 }
 
+/** Every session some process has open, or null if Claude won't say. */
+export async function listAgents() {
+  try {
+    const { stdout } = await run("claude", ["agents", "--json"], { timeout: 10_000 });
+    const agents = JSON.parse(stdout);
+    return Array.isArray(agents) ? agents : null;
+  } catch {
+    return null; // claude not on PATH, say
+  }
+}
+
 /**
  * `claude agents --json` reports interactive tabs as well as background
  * sessions (the TUI shows only the latter). Use it to keep names fresh and
  * retire sessions whose process has gone.
  */
 export async function pollAgents(broadcast) {
-  let agents = [];
-  try {
-    const { stdout } = await run("claude", ["agents", "--json"], { timeout: 10_000 });
-    agents = JSON.parse(stdout);
-  } catch {
-    return; // claude not on PATH, or no sessions — neither is an error here
-  }
+  const agents = await listAgents();
+  if (!agents) return;
 
   const byId = new Map(agents.map((a) => [a.sessionId, a]));
 

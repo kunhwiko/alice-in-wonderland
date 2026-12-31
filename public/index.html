@@ -64,9 +64,11 @@
         </section>
         <section id="court" class="panel-view" hidden>
           <!-- A new session: it starts here, so it's asked for here -->
-          <div class="court-begin"><button id="new-btn" class="primary">Shall we begin?</button></div>
+          <div class="court-begin"><button id="tale-btn" class="ghost"></button><button id="new-btn" class="primary">Shall we begin?</button></div>
           <!-- Alice's desk: everything waiting on you, answerable in place -->
           <section id="desk" hidden></section>
+          <!-- Sessions that belong together (tales.js) -->
+          <section id="tales"></section>
           <section id="queue"></section>
           <details>
             <summary id="archive-summary"></summary>
@@ -94,6 +96,10 @@
           <span id="new-model-label"></span>
           <select name="sessionModel" id="new-model"></select>
         </label>
+        <label id="new-tale-row" hidden>
+          <span id="new-tale-label"></span>
+          <select name="sessionTale" id="new-tale"></select>
+        </label>
         <label>
           <span id="new-where-label"></span>
           <input name="cwd" required placeholder="/Users/kunhwi.ko/Documents/projects/…" />
@@ -104,6 +110,26 @@
         </label>
         <menu>
           <button value="go" type="submit" class="primary" id="new-go"></button>
+        </menu>
+      </form>
+    </dialog>
+
+    <dialog id="tale-dialog">
+      <form id="tale-form">
+        <button type="button" id="tale-dismiss" class="dismiss" aria-label="Close">&times;</button>
+        <h2 id="tale-title"></h2>
+        <label>
+          <span id="tale-name-label"></span>
+          <input name="taleName" required maxlength="80" autocomplete="off" />
+        </label>
+        <label>
+          <span id="tale-goal-label"></span>
+          <input name="taleGoal" maxlength="300" autocomplete="off" />
+        </label>
+        <p id="tale-cast-label" class="tale-cast-label"></p>
+        <div id="tale-cast"></div>
+        <menu>
+          <button type="submit" class="primary" id="tale-save"></button>
         </menu>
       </form>
     </dialog>

@@ -11,11 +11,12 @@ import { store } from "./store.js";
 import { createSessionManager, uniqueName } from "./sessions.js";
 import { createBriefer } from "./briefing.js";
 import {
-  ingestHook, pollAgents, stopExternal, adoptionRefusal,
+  ingestHook, pollAgents, listAgents, stopExternal, adoptionRefusal,
   startWatching, stopWatching, stopAllWatching, resumeWatching,
 } from "./external.js";
 import { openInTerminal, resumeCommandFor, isSessionLive, DEAD_STATUSES } from "./terminal.js";
 import { findTranscript, readEvents } from "./transcript.js";
+import { createTales } from "./tales.js";
 import { createSlackWatcher } from "./slack.js";
 import { createHall } from "./hall.js";
 import { createKokoro } from "./kokoro.js";
@@ -57,6 +58,15 @@ function broadcast(event) {
 
 const briefer = createBriefer({ broadcast });
 const sessions = createSessionManager({ broadcast, briefer });
+const tales = createTales({
+  store, broadcast, stopWatching,
+  isLive: (id) => sessions.isLive(id),
+  held: async () => {
+    const agents = await listAgents();
+    return agents && new Set(agents.map((a) => a.sessionId));
+  },
+  onDisk: (sessionId) => Boolean(findTranscript(sessionId)),
+});
 const slack = createSlackWatcher({ broadcast });
 const hall = createHall({ broadcast, sessions });
 // data/ is already out of git, so the model never ends up in a commit.
@@ -162,7 +172,7 @@ const server = createServer(async (req, res) => {
       // Everything the page needs to draw itself, so it needs no fetch of its own.
       // `home` is where a new session works unless told otherwise.
       const hello = {
-        type: "hello", home: homedir(), todos: store.all().map(present),
+        type: "hello", home: homedir(), todos: store.all().map(present), tales: store.tales(),
         slack: slack.snapshot(), hall: hall.snapshot(), voice: kokoro.snapshot(), ears: ears.snapshot(),
       };
       res.write(`data: ${JSON.stringify(hello)}\n\n`);
@@ -182,10 +192,25 @@ const server = createServer(async (req, res) => {
     }
 
     if (path === "/api/sessions" && method === "POST") {
-      const { cwd, prompt, name, model } = await readBody(req);
+      const { cwd, prompt, name, model, taleId } = await readBody(req);
       if (!cwd || !prompt) return json(res, 400, { error: "cwd and prompt are required" });
-      const todo = sessions.start({ cwd, prompt, name, model });
+      if (taleId && !store.tale(taleId)) return json(res, 404, { error: "no such tale" });
+      const todo = sessions.start({ cwd, prompt, name, model, taleId: taleId || null });
       return json(res, 200, { todo });
+    }
+
+    // --- tales: sessions that belong together (server/tales.js) ------------
+    if (path === "/api/tales" && method === "GET") {
+      return json(res, 200, { tales: store.tales() });
+    }
+    const tale = path.match(/^\/api\/tales(?:\/([^/]+)(?:\/(gather|end))?)?$/);
+    if (tale && method === "POST") {
+      const [, id, action] = tale;
+      const r = !id ? tales.create(await readBody(req))
+        : action === "gather" ? await tales.gather(id)
+        : action === "end" ? tales.end(id)
+        : tales.edit(id, await readBody(req));
+      return json(res, r.ok ? 200 : r.code, r.ok ? r : { error: r.reason });
     }
 
     // --- the Tea Party: Slack conversations waiting on you -----------------
@@ -285,7 +310,9 @@ const server = createServer(async (req, res) => {
 
     // --- empty the archive in one go ---------------------------------------
     if (path === "/api/archive/empty" && method === "POST") {
-      const ids = store.all().filter((t) => t.closedAt).map((t) => t.id);
+      // Not the ones in a tale: they're shown there, not down the hole, and
+      // forgetting them is what a tale is for preventing.
+      const ids = store.all().filter((t) => t.closedAt && !t.taleId).map((t) => t.id);
       for (const id of ids) {
         const t = store.get(id);
         if (t?.kind === "owned" && sessions.isLive(id)) await sessions.stop(id);
@@ -331,6 +358,8 @@ const server = createServer(async (req, res) => {
       const events = readEvents(file, { limit: 200 }).map((e) =>
         e.kind === "tool"
           ? { type: "tool", todoId: todo.id, name: e.name, input: e.input }
+          : e.kind === "peer"
+          ? { type: "peer", todoId: todo.id, from: e.from, text: e.text }
           : { type: "message", todoId: todo.id, role: e.role, text: e.text }
       );
       return json(res, 200, { events });
@@ -357,6 +386,8 @@ const server = createServer(async (req, res) => {
         // name back on its next tick. See external.js.
         const t = store.update(id, { name: uniqueName(wanted, id), namedByYou: true });
         broadcast({ type: "todo", todo: t });
+        // Claude's name for it too. Not a terminal's: that takes /rename there.
+        await sessions.rename(id);
         return json(res, 200, { ok: true, todo: t });
       }
 

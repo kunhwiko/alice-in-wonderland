@@ -197,7 +197,7 @@ h1::after {
 @media (prefers-reduced-motion: reduce) { .place.ears.hearing { animation: none; outline: 2px solid var(--alice); } }
 
 /* The Court's first line: a new session, above the ones already going. */
-.court-begin { display: flex; justify-content: flex-end; margin-bottom: 16px; }
+.court-begin { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 16px; }
 
 /* While a panel is open the HUD's right-hand buttons would sit under it. */
 body.panel-open .places { margin-right: calc(var(--panel-w) - 16px + 12px); }
@@ -302,6 +302,52 @@ body.panel-open.panel-wide .places { display: none; }
 .desk-show { flex: 0 0 auto; font-size: 12px; padding: 3px 10px; }
 .desk-task { color: var(--ink-soft); font-size: 13px; margin-top: 3px; font-family: var(--serif); }
 .desk-item .decree { margin-top: 10px; }
+
+/* ------------------------------------------------------------------- tales */
+
+/* Sessions that belong together: a page of the storybook, with its cards laid
+   on it. The edge turns the Queen's red when someone in it is waiting on you. */
+.tale {
+  margin-top: 26px; padding: 14px 16px 12px;
+  background: var(--paper); border: 1px solid var(--line);
+  border-left: 4px solid var(--gold); border-radius: var(--radius);
+}
+.tale.waiting { border-left-color: var(--heart); }
+.tale-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
+.tale-fold {
+  display: flex; align-items: baseline; gap: 8px; min-width: 0;
+  padding: 0; border: 0; background: none; box-shadow: none; color: var(--ink); text-align: left;
+}
+.tale-arrow { color: var(--gold-deep); font-size: 13px; }
+.tale-name { font-family: var(--serif); font-size: 19px; font-weight: 600; overflow-wrap: anywhere; }
+.tale-tally { margin-left: auto; font-size: 12px; color: var(--ink-soft); }
+.tale.waiting .tale-tally { color: var(--heart-deep); font-weight: 600; }
+.tale-goal { margin: 3px 0 0 21px; font-family: var(--serif); font-style: italic; font-size: 14px; color: var(--ink-soft); }
+.tale .card { margin-top: 12px; }
+.tale .put-away { opacity: .7; }
+.tale .put-away:hover { opacity: 1; }
+.tale-tools { justify-content: flex-end; }
+.badge.role { border-color: var(--gold); color: var(--gold-deep); background: var(--gold-wash); }
+.desk-tale { margin-top: 3px; font-size: 12px; font-weight: 600; color: var(--gold-deep); }
+
+/* Choosing who's in one. */
+.tale-cast-label { margin: 0 0 6px; font-size: 12.5px; color: var(--ink-soft); font-style: italic; }
+#tale-form { position: relative; }
+#tale-cast {
+  max-height: min(38vh, 340px); overflow-y: auto; margin-bottom: 18px;
+  border: 1px solid var(--line); border-radius: 9px; padding: 4px 10px;
+}
+.tale-pick { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+.tale-pick + .tale-pick { border-top: 1px dashed var(--line); }
+.tale-pick label { display: flex; align-items: center; gap: 9px; flex: 1 1 auto; min-width: 0; margin: 0; cursor: pointer; }
+.tale-pick label input { width: auto; flex: 0 0 auto; accent-color: var(--alice); }
+.tale-pick label span { margin: 0; font-style: normal; }
+.tale-pick label .tale-pick-name {
+  color: var(--ink); font-size: 14px; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.tale-pick label .tale-pick-note { flex: 0 0 auto; font-size: 11.5px; color: var(--muted); }
+.tale-pick .tale-role { flex: 0 0 150px; width: 150px; padding: 4px 8px; font-size: 13px; }
 
 /* ------------------------------------------------------------------ groups */
 
@@ -540,6 +586,8 @@ body.resizing-log { cursor: ns-resize; user-select: none; }
 }
 .msg .text { white-space: pre-wrap; }
 .msg.user .who  { color: var(--alice-deep); }
+.msg.peer { border-left: 3px solid var(--gold); padding-left: 10px; }
+.msg.peer .who { color: var(--gold-deep); }
 .msg.user .text { color: var(--ink-soft); font-style: italic; }
 
 /* Claude's replies, set as markdown: at the log's own size, tighter than a page. */

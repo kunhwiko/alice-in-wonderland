@@ -4,10 +4,12 @@
 // session while the callback is outstanding, and the docs guarantee it "can stay
 // pending indefinitely". So we park a promise there, flip the TODO to needs-you,
 // and resolve it from an HTTP route when the browser answers.
-import { query } from "@anthropic-ai/claude-agent-sdk";
+import { query, renameSession } from "@anthropic-ai/claude-agent-sdk";
 import { randomUUID } from "node:crypto";
 import { store } from "./store.js";
 import { ALICE_VOICE } from "./voice.js";
+import { taleNote } from "./tales.js";
+import { peerMessage } from "./transcript.js";
 
 /** Async iterable you can push into after iteration has started. */
 function inputQueue() {
@@ -77,6 +79,8 @@ const handingOver = new Set();
  */
 const decisions = new Map();
 const DECISIONS_KEPT = 5;
+/** todo id -> what it was last told about its tale, so it's told only of changes */
+const told = new Map();
 
 function recordDecision(todoId, req, decision) {
   const list = decisions.get(todoId) ?? [];
@@ -190,6 +194,37 @@ export function createSessionManager({ broadcast, briefer = null }) {
   }
 
   /**
+   * Runs as each turn begins, whoever began it: you, or another session
+   * writing to this one. The second kind reaches the page only through here,
+   * since the SDK doesn't stream it.
+   *
+   * It's also where a session hears about its tale. Not in the system prompt:
+   * that's fixed when the conversation starts, and tales change.
+   */
+  function onPrompt(todoId) {
+    return async ({ prompt }) => {
+      const todo = store.get(todoId);
+      if (!todo) return {};
+      const peer = peerMessage(prompt);
+      if (peer) {
+        broadcast({ type: "peer", todoId, ...peer });
+        // Nobody here sent it, so nothing else has marked the card busy.
+        if (todo.status === "idle" && !stopping.has(todoId)) setStatus(todoId, "working", { lastTurn: null });
+      }
+      const note = taleNote(todo, { store, isLive: (id) => live.has(id) });
+      const before = told.get(todoId) ?? null;
+      if (note === before) return {};
+      told.set(todoId, note);
+      return {
+        hookSpecificOutput: {
+          hookEventName: "UserPromptSubmit",
+          additionalContext: note ?? "The user has taken this session out of its tale. It's no longer grouped with those others.",
+        },
+      };
+    };
+  }
+
+  /**
    * Open a session and start driving it. Fresh and resumed differ only by the
    * `resume` id. Three options are traps, not preferences:
    * `permissionMode: "default"` (looser modes resolve calls before
@@ -208,6 +243,9 @@ export function createSessionManager({ broadcast, briefer = null }) {
         ...(resume ? { resume } : {}),
         permissionMode: "default",
         canUseTool: makeCanUseTool(todo.id),
+        // The card's name is what other sessions call it (SendMessage).
+        ...(todo.name ? { extraArgs: { name: todo.name } } : {}),
+        hooks: { UserPromptSubmit: [{ hooks: [onPrompt(todo.id)] }] },
         systemPrompt: {
           type: "preset",
           preset: "claude_code",
@@ -218,6 +256,7 @@ export function createSessionManager({ broadcast, briefer = null }) {
       },
     });
 
+    told.delete(todo.id); // a new process: tell it afresh
     live.set(todo.id, { queue, q });
     drive(todo.id, q);
   }
@@ -231,6 +270,12 @@ export function createSessionManager({ broadcast, briefer = null }) {
         if (msg.type === "system" && msg.subtype === "init") {
           const todo = store.update(todoId, { sessionId: msg.session_id });
           if (todo) broadcast({ type: "todo", todo });
+          continue;
+        }
+
+        // Its memory's been condensed, and the tale may have gone with it.
+        if (msg.type === "system" && msg.subtype === "compact_boundary") {
+          told.delete(todoId);
           continue;
         }
 
@@ -338,7 +383,7 @@ export function createSessionManager({ broadcast, briefer = null }) {
 
   return {
     /** Start a new Wonderland-owned session. */
-    start({ cwd, prompt, name, model }) {
+    start({ cwd, prompt, name, model, taleId = null }) {
       const todo = store.create({
         kind: "owned",
         cwd,
@@ -346,6 +391,7 @@ export function createSessionManager({ broadcast, briefer = null }) {
         model: model || null,
         name: uniqueName(name || cwd.split("/").filter(Boolean).pop() || "wonderland"),
         title: prompt.slice(0, 120),
+        taleId,
         status: "working",
       });
 
@@ -377,6 +423,26 @@ export function createSessionManager({ broadcast, briefer = null }) {
         return true;
       }
       return Boolean(this.resume({ todoId, text }));
+    },
+
+    /**
+     * Give the session its card's name in Claude too, as /rename would: it's
+     * what other sessions and `claude --resume` call it. No turn, no usage.
+     * Never fails the rename here: the card has its name either way.
+     */
+    async rename(todoId) {
+      const todo = store.get(todoId);
+      if (todo?.kind !== "owned" || !todo.name) return false;
+      try {
+        const entry = live.get(todoId);
+        if (entry) await entry.q.renameSession(todo.name);
+        else if (todo.sessionId) await renameSession(todo.sessionId, todo.name);
+        else return false;
+        return true;
+      } catch (err) {
+        console.warn(`Couldn't rename "${todo.name}" in Claude: ${err?.message ?? err}`);
+        return false;
+      }
     },
 
     /** Answer an outstanding canUseTool. */

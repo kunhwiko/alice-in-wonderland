@@ -5,8 +5,9 @@
 // imported dynamically, so a browser without WebGL — or the smoke test, which
 // has no three.js — still gets a working page.
 import { alice } from "/alice.js";
-import { api, toast } from "/ui.js";
+import { api, el, toast } from "/ui.js";
 import { ingest, render as renderCourt, todos } from "/court.js";
+import { tales, openTaleDialog } from "/tales.js";
 import { setSlack, getSlack, renderTea, waiting as teaWaiting } from "/teaparty.js";
 import { setHall, getHall, renderHall, troubled } from "/hall.js";
 import { createNoticer, courtNews, teaNews, hallNews, lineup } from "/attention.js";
@@ -316,7 +317,7 @@ addEventListener("resize", sizePanel);
 sizePanel();
 document.addEventListener("keydown", (e) => {
   // Esc belongs to the dialog while it's open.
-  if (e.key === "Escape" && panelKey && !dialog.open) openPanel(null);
+  if (e.key === "Escape" && panelKey && !document.querySelector("dialog[open]")) openPanel(null);
 });
 
 /* ------------------------------------------------------------------ state */
@@ -479,7 +480,19 @@ try {
 const dialog = document.getElementById("new-dialog");
 const newForm = document.getElementById("new-form");
 
+const $taleBtn = document.getElementById("tale-btn");
+$taleBtn.textContent = alice.taleNew;
+$taleBtn.onclick = () => openTaleDialog(todos.values());
+
+document.getElementById("new-tale-label").textContent = alice.newSessionTale;
+
 document.getElementById("new-btn").onclick = () => {
+  // Asked only once there's a tale it could be part of.
+  document.getElementById("new-tale-row").hidden = !tales.size;
+  document.getElementById("new-tale").replaceChildren(
+    el("option", { value: "", textContent: alice.newSessionNoTale }),
+    ...[...tales.values()].map((t) => el("option", { value: t.id, textContent: t.name })),
+  );
   // Every time it opens: closing it clears the form.
   if (!newForm.cwd.value) newForm.cwd.value = home;
   dialog.showModal();
@@ -500,9 +513,10 @@ newForm.onsubmit = async (e) => {
   const prompt = newForm.prompt.value.trim();
   const name = newForm.sessionName.value.trim();
   const model = newForm.sessionModel.value;
+  const taleId = newForm.sessionTale.value;
   if (!cwd || !prompt) return;
   newForm.reset();
-  const { ok } = await api("/api/sessions", { cwd, prompt, name, model });
+  const { ok } = await api("/api/sessions", { cwd, prompt, name, model, taleId });
   // It'll be a soldier at Court, so that's where to look.
   if (ok) openPanel("court");
 };

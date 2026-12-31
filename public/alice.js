@@ -164,6 +164,43 @@ export const alice = {
   sendPlaceholder: "Tell it what to do next…",
   thinking: "Thinking…",
 
+  // ---- tales: sessions that belong together (tales.js) ---------------------
+  taleNew: "Group into a tale",
+  taleEditTitle: "Change the tale",
+  taleName: "What's the tale called?",
+  taleGoal: "And what is it about? (optional)",
+  taleCast: "Who's in it, and what part do they play?",
+  talePart: "its part (optional)",
+  talePartFor: (name) => `What ${name} does here: experimenter, say, or verifier`,
+  taleMoves: (name) => `in ${name}: ticking moves it here`,
+  taleNobody: "There aren't any sessions yet. You can put them in later.",
+  taleSave: "So the tale goes",
+  taleBegun: (name) => `And so begins ${name}.`,
+  taleChanged: "The tale's been changed.",
+  taleEdit: "Change it",
+  taleFold: "Fold it away, or open it out",
+  taleEmpty: "Nobody's in this one yet.",
+  taleTally: ({ waiting, working, resting, ended }) =>
+    [waiting && `${waiting} waiting on you`, working && `${working} busy`, resting && `${resting} resting`, ended && `${ended} ended`]
+      .filter(Boolean).join(" · "),
+  taleGather: "Bring everyone back",
+  taleGatherHint: "Makes its ended sessions ready to carry on here. None of them starts until you say something to it.",
+  taleGathered: ({ ready, elsewhere, lost, unsure }) =>
+    [
+      ready && `${ready} ready: say something to carry on.`,
+      elsewhere && `${elsewhere} still open in a terminal.`,
+      lost && `${lost} can't be fetched: the conversation's gone from disk.`,
+      unsure && `I couldn't tell whether ${unsure} might be open elsewhere, so I've left them be.`,
+    ].filter(Boolean).join(" ") || "There was nobody to fetch.",
+  // Between sessions, in the conversation. SendMessage may add "[id]" to a name.
+  peerFrom: (name) => `from ${name}`,
+  peerTo: (name) => `to ${String(name ?? "another session").replace(/ \[[0-9a-f]+\]$/, "")}`,
+  taleEnd: "End the tale",
+  taleEndWarn: "Only the grouping goes. Its sessions stay as they are.",
+  taleEnded: "The end. Its sessions are all still here.",
+  newSessionTale: "Is it part of a tale?",
+  newSessionNoTale: "No, a story of its own",
+
   // ---- the world --------------------------------------------------------
   districts: { tea: "The Tea Party", court: "The Queen's Court", hall: "The Hall of Doors" },
   districtHints: {

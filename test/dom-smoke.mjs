@@ -29,6 +29,7 @@ const mk = () => {
     addEventListener() {}, removeEventListener() {}, setAttribute() {},
     showModal() {}, close() {}, reset() {}, querySelector: () => mk(),
     cwd: { value: "" }, prompt: { value: "" }, sessionName: { value: "" }, sessionModel: { value: "" },
+    sessionTale: { value: "" }, taleName: { value: "" }, taleGoal: { value: "" },
   };
   created.push(node);
   return node;
@@ -42,6 +43,8 @@ const ids = [
   "panel-close", "tea", "court", "tea-status", "tea-list", "panel-expand", "panel-grip",
   "go-hall", "hall", "hall-status", "hall-doors", "hall-bottles",
   "terminal-dialog", "terminal-title", "terminal-why", "terminal-choices", "voice-btn", "ears-btn",
+  "tales", "tale-btn", "tale-dialog", "tale-form", "tale-cast", "tale-title", "tale-dismiss", "tale-save",
+  "tale-name-label", "tale-goal-label", "tale-cast-label", "new-tale", "new-tale-row", "new-tale-label",
 ];
 const nodes = Object.fromEntries(ids.map((i) => [i, mk()]));
 const missing = new Set();
@@ -496,6 +499,66 @@ if (posts.length !== postsBefore + 1 || !/^\/api\/todos\/[^/]+\/rename$/.test(po
 // Trimmed and squeezed here so the card doesn't take a name made of spaces.
 if (post.body?.name !== "Kyverno   guardrails") {
   fail(`the posted name wasn't trimmed; got ${JSON.stringify(post.body)}`);
+}
+
+/* ---------------------------------------------------------------- tales */
+
+// Grouping cards draws them in the tale and nowhere else: not in the groups
+// below, nor, for one that's ended, down the rabbit-hole.
+{
+  const drawn = { tales: [], queue: [], archive: [] };
+  nodes.tales.replaceChildren = (...kids) => { drawn.tales = kids; };
+  nodes.queue.append = (...kids) => drawn.queue.push(...kids);
+  nodes.queue.replaceChildren = () => { drawn.queue = []; };
+  nodes.archive.append = (...kids) => drawn.archive.push(...kids);
+  nodes.archive.replaceChildren = () => { drawn.archive = []; };
+  const cards = (kids) => kids.filter((k) => String(k.className).startsWith("card ")).length;
+  const tale = { id: "T1", name: "TALE-NAME", goal: "TALE-GOAL" };
+  const inIt = { a: "experimenter", h: "verifier", g: null };
+  send({ type: "hello", todos, slack, tales: [] });
+  const was = { queue: cards(drawn.queue), archive: cards(drawn.archive) };
+  let from = created.length;
+  send({ type: "hello", slack, tales: [tale],
+    todos: todos.map((t) => (t.id in inIt ? { ...t, taleId: "T1", role: inIt[t.id] } : t)) });
+  const now = created.slice(from);
+  const has = (text) => now.some((x) => x.textContent === text);
+  if (drawn.tales.length !== 1 || !has("TALE-NAME") || !has("TALE-GOAL")) fail("the tale wasn't drawn");
+  if (!has(alice.taleTally({ waiting: 1, working: 0, resting: 0, ended: 2 }))) fail("the tale doesn't say how its sessions are doing");
+  if (cards(drawn.queue) !== was.queue - 2) fail("an open card in a tale is still drawn in the groups below");
+  if (cards(drawn.archive) !== was.archive - 1) fail("an ended card in a tale is still down the rabbit-hole");
+  if (!now.some((x) => x.className === "desk-tale" && x.textContent === "TALE-NAME")) fail("the desk doesn't say which tale a request is from");
+  if (now.filter((x) => x.className === "badge role" && x.textContent === "experimenter").length !== 2) fail("its part isn't on both the desk and the card");
+
+  const click = (text) => now.filter((x) => x.textContent === text && x.onclick).at(-1).onclick(stop);
+  click(alice.taleGather);
+  if (posts.at(-1).url !== "/api/tales/T1/gather") fail("Bring everyone back didn't ask the server to");
+
+  // Changing it: who's in it starts ticked, and saving sends exactly them.
+  from = created.length;
+  click(alice.taleEdit);
+  const boxes = created.slice(from).filter((x) => x.type === "checkbox");
+  if (boxes.filter((b) => b.checked).length !== 3) fail("the dialog didn't start with who's in the tale");
+  boxes.find((b) => b.checked).checked = false;
+  nodes["tale-form"].taleName.value = "NEW-NAME";
+  await nodes["tale-form"].onsubmit({ preventDefault() {} });
+  const saved = posts.at(-1);
+  if (saved.url !== "/api/tales/T1" || saved.body.name !== "NEW-NAME" || saved.body.members.length !== 2) {
+    fail(`saving a tale sent ${JSON.stringify(saved)}`);
+  }
+
+  // What sessions say to each other is shown, both ends of it.
+  from = created.length;
+  for (const id of todos.map((t) => t.id)) {
+    send({ type: "peer", todoId: id, from: "PEER-A", text: "PEER-IN" });
+    send({ type: "tool", todoId: id, name: "SendMessage", input: { to: "PEER-B [4ac58e]", message: "PEER-OUT" } });
+  }
+  for (const h of now.filter((x) => x.className === "card-head" && x.onclick)) h.onclick(stop);
+  const talk = created.slice(from).map((x) => x.textContent);
+  for (const t of [alice.peerFrom("PEER-A"), "PEER-IN", "to PEER-B", "PEER-OUT"]) if (!talk.includes(t)) fail(`the conversation doesn't show ${t}`);
+
+  // Ended: its cards go back where they'd otherwise be.
+  send({ type: "tale-removed", id: "T1" });
+  if (drawn.tales.length || cards(drawn.queue) !== was.queue || cards(drawn.archive) !== was.archive) fail("ending a tale lost some of its cards");
 }
 
 console.log(

@@ -44,6 +44,25 @@ const META = new Set([
   "file-history-snapshot", "file-history-delta", "attachment", "system",
 ]);
 
+const PEER = /^(?:Another Claude session sent a message:\s*)?<cross-session-message\b([^>]*)>\n?([\s\S]*?)\n?<\/cross-session-message>/;
+const unescape = (s) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+
+/**
+ * A message another session sent this one (Claude's SendMessage), or null.
+ * It arrives just as a typed one does, in an envelope saying who it's from —
+ * and it must never be taken for something you said.
+ */
+export function peerMessage(text) {
+  const m = PEER.exec(String(text ?? "").trimStart());
+  if (!m) return null;
+  return { from: unescape(/\bfrom-name="([^"]*)"/.exec(m[1])?.[1] || "another session"), text: m[2] };
+}
+
+const said = (role, text) => {
+  const peer = role === "user" ? peerMessage(text) : null;
+  return peer ? { kind: "peer", ...peer } : { kind: "message", role, text };
+};
+
 /**
  * One transcript line becomes the events Wonderland already broadcasts for its
  * own sessions — deliberately the same two shapes as sessions.js `drive()`, so
@@ -69,7 +88,7 @@ export function frameToEvents(frame) {
 
   // A typed message arrives as a bare string; everything else is blocks.
   if (typeof content === "string") {
-    return content.trim() ? [{ kind: "message", role, text: content }] : [];
+    return content.trim() ? [said(role, content)] : [];
   }
   if (!Array.isArray(content)) return [];
 
@@ -78,7 +97,7 @@ export function frameToEvents(frame) {
     .filter((b) => b?.type === "text")
     .map((b) => b.text ?? "")
     .join("");
-  if (text.trim()) out.push({ kind: "message", role, text });
+  if (text.trim()) out.push(said(role, text));
   for (const b of content) {
     if (b?.type === "tool_use") out.push({ kind: "tool", name: b.name, input: b.input });
   }

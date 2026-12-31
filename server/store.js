@@ -15,8 +15,9 @@ const FILE = join(DATA_DIR, "todos.json");
 // takes one in. Both turn on whether a process still holds the transcript.
 // `watching` marks an external card whose transcript is being tailed — set by
 // a handover, and the reason such a card keeps the name it was given here.
+// `taleId` and `role` say which tale it's in, and its part there (tales.js).
 
-let state = { todos: [] };
+let state = { todos: [], tales: [] };
 
 function load() {
   if (!existsSync(FILE)) return;
@@ -24,8 +25,9 @@ function load() {
     state = JSON.parse(readFileSync(FILE, "utf8"));
   } catch {
     // A corrupt file shouldn't stop Wonderland from starting.
-    state = { todos: [] };
+    state = { todos: [], tales: [] };
   }
+  state.tales ??= []; // a file from before there were any
   // Owned sessions can't survive a restart: their child process died with us.
   for (const t of state.todos) {
     if (t.kind === "owned" && !t.closedAt && t.status !== "interrupted") {
@@ -101,5 +103,30 @@ export const store = {
     state.todos.splice(i, 1);
     persist();
     return true;
+  },
+
+  tales() {
+    return state.tales;
+  },
+
+  tale(id) {
+    return state.tales.find((t) => t.id === id) ?? null;
+  },
+
+  /** A tale not yet saved: saveTale() keeps it. */
+  newTale(fields) {
+    return { id: randomUUID(), createdAt: Date.now(), ...fields };
+  },
+
+  saveTale(tale) {
+    const i = state.tales.findIndex((t) => t.id === tale.id);
+    if (i < 0) state.tales.push(tale);
+    else state.tales[i] = tale;
+    persist();
+  },
+
+  removeTale(id) {
+    state.tales = state.tales.filter((t) => t.id !== id);
+    persist();
   },
 };

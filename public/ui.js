@@ -6,6 +6,9 @@
  */
 export const SUITS = { "needs-you": "♥", working: "♦", idle: "♣" };
 
+/** Statuses that mean nothing is running it (DEAD_STATUSES in server/terminal.js). */
+export const DEAD = ["stopped", "gone", "failed", "interrupted"];
+
 export const el = (tag, props = {}, ...kids) => {
   const n = Object.assign(document.createElement(tag), props);
   for (const k of kids.flat()) if (k != null) n.append(k);
@@ -15,7 +18,8 @@ export const el = (tag, props = {}, ...kids) => {
 export function toast(text) {
   const t = el("div", { className: "toast", textContent: text });
   document.body.append(t);
-  setTimeout(() => t.remove(), 2200);
+  // Longer for more to read.
+  setTimeout(() => t.remove(), Math.max(2200, text.length * 60));
 }
 
 export async function api(path, body) {

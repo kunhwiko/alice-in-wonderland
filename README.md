@@ -76,9 +76,33 @@ terminal tab from outside. You can:
   answers in Alice's voice and asks before every action, so this only happens
   when you choose it.
 
-You can rename any card. To pause Claude mid-task, use **That will do**. To end
+You can rename any card, and Claude uses the same name for the session (in a
+terminal tab, type `/rename` there instead). To pause Claude mid-task, use **That will do**. To end
 a session, use **Off with its head!**. Ended sessions go **down the
 rabbit-hole**, from where they can be brought back with their history intact.
+
+### Tales: sessions that belong together
+
+When several sessions work on one thing (one experiments, another checks its
+results), **Group into a tale** keeps them together. Give the tale a name, say
+what it's about, and give each session a part if you like. A session can be in
+one tale at a time.
+
+Tales are saved, so after restarting your computer they're where you left
+them, including the sessions that have ended. **Bring everyone back** makes
+those ready to carry on; none of them starts until you send it a message. It
+takes in sessions from closed terminal tabs, but leaves any that are still open
+somewhere else.
+
+Sessions in a tale know its goal and who else is in it, so you can tell one
+"ask the verifier to check this". What they say to each other shows in both
+conversations. A session has to be running to get a message, so after a restart
+say something to each one first. These messages don't wait for your approval,
+but whatever a session does because of one still does.
+
+Ending a tale only removes the grouping. Claude deletes old conversations after
+30 days unless you set `cleanupPeriodDays` in `~/.claude/settings.json`, and a
+deleted one can't be brought back.
 
 ### Alice's desk
 

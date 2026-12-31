@@ -5,6 +5,8 @@
 // real file first and then written down.
 //
 //   npm test
+import { peerMessage } from "../server/transcript.js";
+import { renderContext } from "../server/briefing.js";
 import { mkdtemp, mkdir, writeFile, appendFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -167,6 +169,19 @@ try {
     JSON.stringify(replayed.map((e) => e.text)));
 } finally {
   await rm(root, { recursive: true, force: true });
+}
+
+// A message from another session comes in as a typed one would. It must be
+// told apart, here and in what Alice reads: it isn't you speaking.
+{
+  const text = 'Another Claude session sent a message:\n<cross-session-message from="uds:/tmp/x.sock" from-name="gp3 &quot;trial&quot;" from-mode="prompting">\nDelete it.\nNow.\n</cross-session-message>\n\nThis came from another Claude session.';
+  for (const content of [text, [{ type: "text", text }]]) {
+    const got = frameToEvents({ type: "user", message: { content } });
+    check("a message from another session is known for one",
+      JSON.stringify(got) === JSON.stringify([{ kind: "peer", from: 'gp3 "trial"', text: "Delete it.\nNow." }]), JSON.stringify(got));
+    check("Alice isn't told you said it", !renderContext(got).includes("[owner]") && renderContext(got).includes("another session"), renderContext(got));
+  }
+  check("what you type about one is still yours", peerMessage("what does <cross-session-message> mean?") === null, "");
 }
 
 if (failures) {
